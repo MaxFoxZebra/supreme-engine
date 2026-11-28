@@ -538,7 +538,7 @@ function editorStep(delta){
 }
 $("#ed-prev").onclick=()=>editorStep(-1);
 $("#ed-next").onclick=()=>editorStep(1);
-$("#ed-close").onclick=closeEditor;
+$("#ed-close").onclick=()=>closeEditor();
 
 /* Dismissal. A click inside the editor, on a block, or on the outline is not
    a dismissal -- those are all ways of carrying on editing. */

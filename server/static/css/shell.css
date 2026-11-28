@@ -207,11 +207,15 @@ main{flex:1;min-height:0;display:flex;background:var(--app)}
 /* ---------- sheets and overlays ------------------------------------------ */
 /* Above the full-screen overlays too: a sheet opened from Design or Settings
    has to land on top of them. */
-.scrim{position:fixed;inset:0;background:rgba(0,0,0,.34);z-index:46}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.36);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:46;animation:scrimIn .14s ease-out}
 .sheet{position:fixed;left:50%;top:72px;transform:translateX(-50%);width:620px;
   max-width:calc(100% - 40px);max-height:calc(100% - 96px);overflow-y:auto;
-  background:var(--app);border-radius:12px;box-shadow:0 22px 48px rgba(0,0,0,.45);
-  padding:22px 24px;display:flex;flex-direction:column;gap:16px;z-index:47}
+  background:var(--app);border-radius:12px;border:1px solid var(--rule);
+  box-shadow:0 24px 56px rgba(0,0,0,.42),0 4px 12px rgba(0,0,0,.12);
+  padding:22px 24px;display:flex;flex-direction:column;gap:16px;z-index:47;
+  animation:sheetIn .16s cubic-bezier(.2,.9,.3,1)}
+@keyframes scrimIn{from{opacity:0}to{opacity:1}}
+@keyframes sheetIn{from{opacity:0;transform:translate(-50%,8px) scale(.99)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
 .sheet h3{margin:0;font-size:15px;font-weight:600}
 .sheet p{margin:4px 0 0;font-size:12.5px;color:var(--t600);line-height:1.45}
 .sheet .foot{display:flex;justify-content:flex-end;gap:8px;padding-top:2px;
@@ -275,8 +279,9 @@ main{flex:1;min-height:0;display:flex;background:var(--app)}
 
 #toasts{position:fixed;bottom:33px;right:14px;z-index:60;display:flex;flex-direction:column;
   gap:6px;align-items:flex-end;pointer-events:none}
-.toast{background:var(--c700);color:var(--c050);border-radius:5px;padding:7px 12px;
-  font-size:12.5px;max-width:340px;box-shadow:0 8px 24px rgba(0,0,0,.3);animation:rise .16s ease-out}
+.toast{background:var(--c700);color:var(--c050);border-radius:8px;padding:8px 14px;
+  border:1px solid rgba(255,255,255,.08);
+  font-size:12.5px;max-width:340px;box-shadow:0 12px 28px rgba(0,0,0,.32);animation:rise .18s cubic-bezier(.2,.9,.3,1)}
 .toast.bad{background:var(--bad);color:#fff}
 .toast.has-act{pointer-events:auto;display:flex;align-items:center;gap:14px}
 .toast .act{border:0;background:none;padding:0;color:inherit;font-size:12.5px;font-weight:600;
@@ -285,11 +290,12 @@ main{flex:1;min-height:0;display:flex;background:var(--app)}
 
 
 /* ---- Search: everything, from anywhere (Ctrl K) --------------------------- */
-.pal-scrim{position:fixed;inset:0;background:rgba(27,26,23,.42);z-index:60}
+.pal-scrim{position:fixed;inset:0;background:rgba(27,26,23,.44);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:60;animation:scrimIn .12s ease-out}
 .pal{position:fixed;left:50%;top:84px;transform:translateX(-50%);width:640px;
   max-width:calc(100% - 32px);max-height:calc(100% - 120px);display:flex;flex-direction:column;
   background:var(--field);color:var(--t900);border-radius:14px;overflow:hidden;z-index:61;
-  box-shadow:0 30px 80px -24px rgba(27,26,23,.6),0 0 0 1px var(--bd-inner)}
+  box-shadow:0 30px 80px -24px rgba(27,26,23,.62),0 0 0 1px var(--bd-inner);
+  animation:sheetIn .14s cubic-bezier(.2,.9,.3,1)}
 .pal-q{height:58px;flex:none;display:flex;align-items:center;gap:12px;padding:0 18px;
   border-bottom:1px solid var(--bd-inner);color:var(--t500)}
 .pal-q input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;
@@ -331,11 +337,11 @@ main{flex:1;min-height:0;display:flex;background:var(--app)}
 
 
 /* ---------- the app's own confirm and prompt ------------------------------ */
-.dlg-back{position:fixed;inset:0;z-index:90;background:rgba(20,19,16,.42)}
+.dlg-back{position:fixed;inset:0;z-index:90;background:rgba(20,19,16,.44);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);animation:scrimIn .12s ease-out}
 .dlg{position:fixed;left:50%;top:22vh;transform:translateX(-50%);z-index:91;width:460px;max-width:calc(100% - 32px);
-  padding:20px 22px 18px;border-radius:12px;background:var(--app);color:var(--t900);
-  box-shadow:0 24px 56px rgba(0,0,0,.42);display:flex;flex-direction:column;gap:10px;
-  animation:dlgin .14s ease-out}
+  padding:20px 22px 18px;border-radius:12px;border:1px solid var(--rule);background:var(--app);color:var(--t900);
+  box-shadow:0 24px 56px rgba(0,0,0,.44);display:flex;flex-direction:column;gap:10px;
+  animation:dlgin .15s cubic-bezier(.2,.9,.3,1)}
 @keyframes dlgin{from{opacity:0;transform:translate(-50%,6px)}to{opacity:1;transform:translate(-50%,0)}}
 .dlg h3{margin:0;font-size:15px;font-weight:600;line-height:1.35}
 .dlg p{margin:0;font-size:13px;line-height:1.5;color:var(--t600)}

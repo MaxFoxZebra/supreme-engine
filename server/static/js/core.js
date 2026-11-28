@@ -281,6 +281,16 @@ const api=async(u,o)=>{
 const post=(u,body)=>api(u,{method:"POST",headers:{"Content-Type":"application/json"},
   body:JSON.stringify(body)});
 
+const PREFS_KEY="cvstudio.prefs";
+function prefs(){ return window.CVS_PREFS||(window.CVS_PREFS={}) }
+function setPref(k,v){
+  const p=prefs(); p[k]=v;
+  try{ localStorage.setItem(PREFS_KEY,JSON.stringify(p)) }catch(e){}
+  post("/api/prefs",{set:{[k]:v}}).catch(()=>{});
+}
+if(window.CVS_PREFS_MOVE&&Object.keys(prefs()).length)
+  setTimeout(()=>post("/api/prefs",{replace:prefs()}).catch(()=>{}),0);
+
 /* ---- small shared formatters ---- */
 const MONTHS=Array.from({length:12},(_,i)=>{ try{ return new Intl.DateTimeFormat(uiLocale(),{month:"short"})
   .format(new Date(2026,i,15)).replace(".","") }catch(e){ return ["Jan","Feb","Mar","Apr","May","Jun","Jul",

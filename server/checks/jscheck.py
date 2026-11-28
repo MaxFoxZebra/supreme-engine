@@ -52,6 +52,59 @@ def main() -> int:
         r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
         print(f"  {'ok  ' if r.returncode == 0 else 'FAIL'}  {rel}")
         bad += r.returncode != 0
+    # Verify every linked script in index.html executes cleanly in load order
+    # (catches cross-file hoisting / TDZ errors before a browser ever opens).
+    load_probe = r"""
+const fs = require("fs"), vm = require("vm"), path = require("path");
+const staticDir = process.argv[1];
+const html = fs.readFileSync(path.join(staticDir, "index.html"), "utf8");
+const scripts = [...html.matchAll(/<script\s+src="\/static\/([^"]+)"/g)].map(m => m[1]);
+const makeEl = () => new Proxy({
+  style: { setProperty(){}, removeProperty(){} }, dataset: {},
+  classList: { add(){}, remove(){}, toggle(){}, contains(){ return false } },
+  addEventListener(){}, removeEventListener(){}, setAttribute(){}, getAttribute(){ return null },
+  querySelector(){ return makeEl() }, querySelectorAll(){ return [] },
+  closest(){ return null }, append(){}, prepend(){}, remove(){}, insertAdjacentHTML(){},
+  getBoundingClientRect(){ return { left:0, top:0, width:1000, height:800 } },
+  children: [], childNodes: [], value: "", textContent: "", innerHTML: "", hidden: false, disabled: false,
+}, { get(t, k){ return k in t ? t[k] : undefined } });
+function HTMLInputElement() {}
+Object.defineProperty(HTMLInputElement.prototype, "value", { get(){ return "" }, set(){}, configurable: true });
+const ctx = {
+  console, setTimeout: () => 1, clearTimeout(){}, setInterval: () => 1, clearInterval(){},
+  requestAnimationFrame: () => 1, cancelAnimationFrame(){}, addEventListener(){}, removeEventListener(){},
+  location: { search: "", hash: "", pathname: "/", origin: "http://127.0.0.1:8750", href: "http://127.0.0.1:8750/" },
+  history: { replaceState(){}, pushState(){} },
+  navigator: { language: "en-US", platform: "MacIntel", userAgent: "Mac" },
+  localStorage: { getItem(){ return null }, setItem(){} },
+  sessionStorage: { getItem(){ return null }, setItem(){}, removeItem(){} },
+  MutationObserver: class { observe(){} disconnect(){} },
+  ResizeObserver: class { observe(){} disconnect(){} },
+  HTMLInputElement, Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+  NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 },
+  Intl, URL, URLSearchParams, Date, Math, JSON, Object, Array, Map, Set, RegExp, Error, Promise,
+  Number, String, Boolean, parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent,
+  API_TOKEN: "t", CVS_PREFS: {}, studioError(){},
+  document: {
+    documentElement: makeEl(), body: makeEl(), head: makeEl(),
+    querySelector(){ return makeEl() }, querySelectorAll(){ return [] },
+    getElementById(){ return makeEl() }, createElement(){ return makeEl() },
+    createTreeWalker(){ return { nextNode(){ return null } } }, addEventListener(){}, hidden: false,
+  },
+  fetch: () => new Promise(() => {}), matchMedia: () => ({ matches: false, addEventListener(){} }),
+};
+ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx; ctx.parent = ctx;
+vm.createContext(ctx);
+for (const s of scripts) {
+  vm.runInContext(fs.readFileSync(path.join(staticDir, s), "utf8"), ctx, { filename: s });
+}
+"""
+    r = subprocess.run(["node", "-e", load_probe, str(HERE / "static")], capture_output=True, text=True)
+    ok = r.returncode == 0
+    print(f"  {'ok  ' if ok else 'FAIL'}  static/js load order (all linked scripts)")
+    if not ok:
+        bad += 1
+        print("        " + r.stderr.strip().replace("\n", "\n        ")[:1200])
     print()
     print(f"{bad} script(s) do not parse" if bad else "every script parses")
     return 1 if bad else 0

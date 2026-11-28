@@ -2,20 +2,6 @@
 /* =========================================================================
    Settings and updates
    ========================================================================= */
-/* Preferences are per-machine conveniences, so they live beside the app
-   rather than in the workspace: a workspace copied to another machine should
-   carry documents, not window preferences. The server keeps them in a file
-   and hands them over with the page (see load_prefs); this browser's storage
-   keeps a copy for a page served without them. */
-const PREFS_KEY="cvstudio.prefs";
-function prefs(){ return window.CVS_PREFS||(window.CVS_PREFS={}) }
-function setPref(k,v){
-  const p=prefs(); p[k]=v;
-  try{ localStorage.setItem(PREFS_KEY,JSON.stringify(p)) }catch(e){}
-  post("/api/prefs",{set:{[k]:v}}).catch(()=>{});
-}
-if(window.CVS_PREFS_MOVE&&Object.keys(prefs()).length)
-  setTimeout(()=>post("/api/prefs",{replace:prefs()}).catch(()=>{}),0);
 /* "system" means take the attribute off and let prefers-color-scheme decide;
    anything else pins it. Everything downstream is a CSS variable, so nothing
    needs redrawing -- including the funnel, which is styled rather than filled. */

@@ -130,8 +130,8 @@ body.dragging{cursor:col-resize;user-select:none}
 #z-lvl{min-width:42px}
 #z-lvl.auto{color:var(--t900)}
 .pgwrap{position:relative;display:block;line-height:0}
-.pg{display:block;background:var(--page);box-shadow:0 1px 2px rgba(0,0,0,.28),
-  0 10px 34px rgba(0,0,0,.45)}
+.pg{display:block;background:var(--page);border-radius:2px;
+  box-shadow:0 1px 2px rgba(0,0,0,.18),0 6px 18px rgba(0,0,0,.16),0 16px 40px rgba(0,0,0,.28)}
 
 /* Click targets over the rendered page, one per block. Invisible until you
    point at one; the selected one keeps a bar down its left edge, the same way
