@@ -280,7 +280,7 @@ function paintAILog(){
    Field addresses are the dotted form of the same path the inspector already
    binds its inputs to, so a mark is a lookup rather than a search. */
 const PROV_LABEL={claude:"Claude",openai:"OpenAI",mistral:"Mistral",
-  hermes:"Hermes",gemini:"Gemini",ai:"An AI client",you:"You"};
+  hermes:"Hermes",gemini:"Gemini",assistant:"Assistant",ai:"An AI client",you:"You"};
 const provKey=path=>path.join(".");
 function provOf(path){
   const f=S.prov&&S.prov.fields;

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from . import assistant as _asst
 from . import connectors as _conn
 from . import documents as _docs
 from . import history_scans as _hist
@@ -368,6 +369,21 @@ def _get_ai(h: Handler, q: dict):
     h._json({"clients": _conn.ai_clients()})
 
 
+# The assistant beside the app: the user's own Claude Code (assistant.py).
+@get("/api/assistant")
+def _get_assistant(h: Handler, q: dict):
+    h._json(_asst.status())
+
+
+@get("/api/assistant/events")
+def _get_assistant_events(h: Handler, q: dict):
+    try:
+        after = max(0, int((q.get("after") or ["0"])[0]))
+    except ValueError:
+        after = 0
+    h._json(_asst.events((q.get("turn") or [""])[0], after))
+
+
 @get("/api/pulse")
 def _get_pulse(h: Handler, q: dict):
     h._json(_ws.pulse())
@@ -444,6 +460,32 @@ def _post_ai_connect(h: Handler, payload: dict):
         h._json(_conn.ai_connect(payload.get("client", "")))
     except (ValueError, OSError) as exc:
         h._json({"error": str(exc)}, 400)
+
+
+@post("/api/assistant/login")
+def _post_assistant_login(h: Handler, payload: dict):
+    try:
+        h._json(_asst.login())
+    except (ValueError, OSError) as exc:
+        h._json({"error": str(exc)}, 400)
+
+
+@post("/api/assistant/ask")
+def _post_assistant_ask(h: Handler, payload: dict):
+    try:
+        h._json(_asst.ask(payload.get("prompt", "")))
+    except ValueError as exc:
+        h._json({"error": str(exc)}, 400)
+
+
+@post("/api/assistant/stop")
+def _post_assistant_stop(h: Handler, payload: dict):
+    h._json(_asst.stop())
+
+
+@post("/api/assistant/reset")
+def _post_assistant_reset(h: Handler, payload: dict):
+    h._json(_asst.reset())
 
 
 @post("/api/basediff/revert")
@@ -790,6 +832,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         "/api/preview", "/api/theme-preview", "/api/prefs", "/api/open",
         "/api/reveal", "/api/skills/package", "/api/skills/install",
         "/api/ai/connect", "/api/sample", "/api/ats", "/api/download",
+        "/api/assistant/login", "/api/assistant/ask", "/api/assistant/stop",
+        "/api/assistant/reset",
     )
 
     def log_message(self, *args):

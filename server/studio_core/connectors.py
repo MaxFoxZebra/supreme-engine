@@ -37,8 +37,12 @@ def server_launch() -> dict:
     # argument parser rejects it outright. Pointing a client at the wrong one
     # produces a server that exits before it says hello.
     entry = SERVER_ROOT / "server_main.py"
-    return {"command": str(Path(sys.executable).resolve()),
-            "args": [str(entry)]}
+    # Inside a virtualenv, python is a symlink whose location is what makes
+    # it the venv's: resolved, it is the base interpreter, without the venv's
+    # packages, and the server it starts cannot import mcp.
+    exe = Path(sys.executable)
+    exe = exe.absolute() if sys.prefix != sys.base_prefix else exe.resolve()
+    return {"command": str(exe), "args": [str(entry)]}
 
 
 # --------------------------------------------------------------------------
@@ -65,6 +69,20 @@ def server_launch() -> dict:
 # --------------------------------------------------------------------------
 
 MCP_KEY = "cv-studio"
+
+# Who else drives the MCP server, with no config of its own to write: the
+# assistant inside the app (assistant.py), which the app starts itself. It
+# gets its own id so what it changes is credited to it, and so its calls do
+# not make Claude Desktop look connected when it is not.
+ASSISTANT_ID = "assistant"
+OTHER_CLIENTS = {ASSISTANT_ID: "Assistant"}
+
+
+def client_label(client: str | None) -> str | None:
+    """What a client id is called where its changes are listed."""
+    if not client:
+        return None
+    return (AI_CLIENTS.get(client) or {}).get("label") or OTHER_CLIENTS.get(client)
 ACTIVITY_FILE = ".cvstudio-mcp.json"
 ACTIVITY_KEEP = 20
 

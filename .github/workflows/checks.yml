@@ -106,6 +106,9 @@ jobs:
       - name: The application lifecycle
         run: python checks/lifecycletest.py
 
+      - name: The assistant (a stand-in Claude Code)
+        run: python checks/assistanttest.py
+
       - name: The connector and the skills
         run: python checks/connectortest.py
 

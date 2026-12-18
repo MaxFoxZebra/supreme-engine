@@ -356,3 +356,54 @@ main{flex:1;min-height:0;display:flex;background:var(--app)}
 .sbtn.danger:not(.primary){color:var(--bad)}
 .sbtn.primary.danger{background:var(--bad);border-color:var(--bad);color:var(--app)}
 
+
+/* ---------- the assistant ------------------------------------------------ */
+/* Beside every screen rather than over it: what Claude changes shows up in
+   the page or the list while the conversation stays open. Under sheets and
+   dialogs, which open from it or on top of it. */
+.cbtn.asst-btn{display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:16px}
+.cbtn.asst-btn svg{color:#D97757}
+.cbtn.asst-btn[aria-expanded=true]{background:var(--c600);border-color:var(--c-hover);color:#fff}
+.asst{position:fixed;top:64px;right:12px;bottom:12px;width:400px;max-width:calc(100% - 24px);
+  z-index:40;display:flex;flex-direction:column;background:var(--app);border:1px solid var(--rule);
+  border-radius:12px;box-shadow:0 18px 44px rgba(0,0,0,.3),0 3px 10px rgba(0,0,0,.1);
+  animation:asstIn .16s cubic-bezier(.2,.9,.3,1)}
+@keyframes asstIn{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+.asst[hidden]{display:none}
+.asst-head{display:flex;align-items:center;gap:8px;padding:11px 12px 11px 15px;
+  border-bottom:1px solid var(--rule);font-size:13.5px}
+.asst-head svg{color:#D97757;flex:none}
+.asst-head b,.asst-by,.asst-head .obtn{white-space:nowrap}
+.asst-by{font-size:11.5px;color:var(--t500);overflow:hidden;text-overflow:ellipsis;min-width:0}
+.asst-body{flex:1;min-height:0;overflow-y:auto;padding:14px 15px;display:flex;flex-direction:column;
+  gap:10px;font-size:13px;line-height:1.5;color:var(--t800)}
+.asst-card{display:flex;flex-direction:column;gap:10px;align-items:flex-start;margin:auto 0}
+.asst-card h4{margin:0;font-size:14px;font-weight:600;color:var(--t900)}
+.asst-card p{margin:0;color:var(--t600);font-size:12.5px}
+.asst-card a{color:var(--acc-text)}
+.asst-sugg{display:flex;flex-direction:column;gap:6px;align-self:stretch}
+.asst-sugg button{text-align:left;font-size:12.5px;padding:8px 11px;border:1px solid var(--bd-field);
+  border-radius:8px;color:var(--t800);background:var(--field)}
+.asst-sugg button:hover{background:var(--paper-hover)}
+.asst-msg{max-width:92%;white-space:pre-wrap;overflow-wrap:anywhere}
+.asst-msg.you{align-self:flex-end;background:var(--acc-wash);color:var(--t900);
+  padding:8px 11px;border-radius:12px 12px 3px 12px}
+.asst-msg.claude{align-self:flex-start}
+.asst-msg code{font-family:var(--mono,ui-monospace,monospace);font-size:12px;
+  background:var(--field);padding:1px 4px;border-radius:4px}
+.asst-tool{align-self:flex-start;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--t500)}
+.asst-tool code{font-family:var(--mono,ui-monospace,monospace);color:var(--t700)}
+.asst-tool i{width:7px;height:7px;border-radius:50%;background:var(--dot-idle);flex:none}
+.asst-tool.run i{background:var(--acc);animation:asstPulse 1s ease-in-out infinite}
+.asst-tool.ok i{background:var(--fn-won)}
+.asst-tool.err i{background:var(--bad)}
+@keyframes asstPulse{50%{opacity:.35}}
+.asst-err{align-self:stretch;color:var(--bad);font-size:12.5px}
+.asst-wait{align-self:flex-start;color:var(--t500);font-size:12.5px}
+.asst-form{border-top:1px solid var(--rule);padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.asst-form[hidden]{display:none}
+.asst-form textarea{resize:none;width:100%;box-sizing:border-box;font:inherit;font-size:13px;
+  padding:8px 10px;border:1px solid var(--bd-field);border-radius:8px;background:var(--field);color:var(--t900)}
+.asst-row{display:flex;align-items:center;gap:8px}
+.asst-note{font-size:11px;color:var(--t500)}
+@media (prefers-reduced-motion:reduce){.asst,.asst-tool.run i{animation:none}}

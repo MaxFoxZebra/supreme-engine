@@ -13,6 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import studio
+from studio_core.connectors import client_label
 from studio_core.context import ctx
 
 from mcp_app.runtime import (  # noqa: F401
@@ -45,7 +46,7 @@ def main(workspace: str | None = None, client: str | None = None) -> int:
     # before any handshake. _identify() fills it from clientInfo otherwise.
     if client:
         ctx.client_id = client
-        ctx.client_agent = studio.AI_CLIENTS.get(client, {}).get("label")
+        ctx.client_agent = client_label(client)
     studio.bootstrap(ctx.workspace)
     mcp.run(transport="stdio")
     return 0

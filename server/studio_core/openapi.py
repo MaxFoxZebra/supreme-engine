@@ -277,6 +277,26 @@ def openapi_spec() -> dict:
                 "requestBody": body({"client": {"type": "string",
                                                 "enum": list(_conn.AI_CLIENTS)}}),
                 "responses": ok}},
+            "/api/assistant": {"get": {"summary":
+                "Whether Claude Code is installed and signed in, for the assistant",
+                "responses": ok}},
+            "/api/assistant/login": {"post": {"summary":
+                "Start Claude Code's own sign-in, which opens Anthropic's page in the browser",
+                "requestBody": body({}), "responses": ok}},
+            "/api/assistant/ask": {"post": {"summary":
+                "Send the assistant a message; returns a turn id to read events from",
+                "requestBody": body({"prompt": {"type": "string"}}), "responses": ok}},
+            "/api/assistant/events": {"get": {"summary":
+                "What the assistant's turn has produced since `after`",
+                "parameters": [{"name": "turn", "in": "query", "required": True,
+                                "schema": {"type": "string"}},
+                               {"name": "after", "in": "query", "required": False,
+                                "schema": {"type": "integer"}}],
+                "responses": ok}},
+            "/api/assistant/stop": {"post": {"summary": "Stop the assistant's turn under way",
+                "requestBody": body({}), "responses": ok}},
+            "/api/assistant/reset": {"post": {"summary": "Start a new conversation with the assistant",
+                "requestBody": body({}), "responses": ok}},
             "/api/skills": {"get": {"summary":
                 "The skills that ship with CV Studio, and where each client has them",
                 "responses": ok}},
