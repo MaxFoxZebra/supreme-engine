@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import html  # noqa: F401 - re-exported for legacy callers
+import os
 import secrets
 import sys
 import threading
@@ -145,7 +146,8 @@ def main() -> int:
     ap.add_argument("--host", default="127.0.0.1",
                     help="Bind address. Anything other than loopback forces a token.")
     ap.add_argument("--token", default=None,
-                    help="Require this X-API-Key on every /api request.")
+                    help="Require this X-API-Key on every /api request, and ?token= "
+                         "to open the page. CVSTUDIO_TOKEN in the environment does the same.")
     ap.add_argument("--open", action="store_true")
     ap.add_argument("--app-version", default=None,
                     help="Version reported by the shell, so this cannot drift.")
@@ -175,7 +177,10 @@ def main() -> int:
         connectors.start_connector_refresh()
     ready = time.time()
 
-    ctx.api_token = args.token
+    # The desktop app hands its key over in the environment, where other
+    # users cannot read it as they can a command line. Taken out, so nothing
+    # this starts (the assistant's Claude Code, a client) inherits it.
+    ctx.api_token = args.token or os.environ.pop("CVSTUDIO_TOKEN", None) or None
     if args.host not in LOOPBACK_NAMES and not ctx.api_token:
         ctx.api_token = secrets.token_urlsafe(24)
         print(f"Generated API token: {ctx.api_token}")
@@ -204,7 +209,9 @@ def main() -> int:
         print(f"Workspace  : {ctx.workspace}")
         print(f"Documents  : {len(workspace.list_documents())}")
         if args.open:
-            threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+            # With a key, the page opens only with it.
+            page = url + (f"?token={ctx.api_token}" if ctx.api_token else "")
+            threading.Timer(0.6, lambda: webbrowser.open(page)).start()
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

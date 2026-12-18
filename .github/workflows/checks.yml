@@ -150,6 +150,9 @@ jobs:
       - name: Other websites cannot reach the app
         run: python checks/originsafety.py
 
+      - name: Nothing on this machine gets in without the key
+        run: python checks/authtest.py
+
       - name: Translations built and complete
         run: |
           python i18n/build.py

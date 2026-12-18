@@ -10,6 +10,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command};
@@ -74,6 +76,24 @@ fn locate_server(app: &tauri::AppHandle) -> Option<PathBuf> {
         }
     }
     candidates.into_iter().find(|p| p.is_file())
+}
+
+/// The key the server asks of every request, new at each launch: 256 bits as
+/// hex. Without one, any program on this machine, or another account on it,
+/// could read and change the user's documents through the server's port.
+///
+/// From the standard library's RandomState, whose SipHash keys come from the
+/// operating system's random source, so no crate is added for it: each hash
+/// of a counter under those secret keys is 64 unpredictable bits.
+fn new_token() -> String {
+    let keys = RandomState::new();
+    (0u64..4)
+        .map(|i| {
+            let mut h = keys.build_hasher();
+            h.write_u64(i);
+            format!("{:016x}", h.finish())
+        })
+        .collect()
 }
 
 fn port_open(port: u16) -> bool {
@@ -168,6 +188,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
 fn launch_packaged_server(handle: tauri::AppHandle, window: WebviewWindow, port: u16) {
     let server = locate_server(&handle);
+    let token = new_token();
     std::thread::spawn(move || {
         let Some(server) = server else {
             show_error(
@@ -188,6 +209,9 @@ fn launch_packaged_server(handle: tauri::AppHandle, window: WebviewWindow, port:
         if let Ok(t) = SystemTime::now().duration_since(UNIX_EPOCH) {
             cmd.arg("--spawned-at").arg(t.as_millis().to_string());
         }
+        // In the environment rather than on the command line, which every
+        // account on the machine can list. The server takes it out of its own.
+        cmd.env("CVSTUDIO_TOKEN", &token);
         if let Some(dir) = server.parent() {
             cmd.current_dir(dir);
         }
@@ -210,7 +234,7 @@ fn launch_packaged_server(handle: tauri::AppHandle, window: WebviewWindow, port:
         let mut told = false;
         while started.elapsed() < STARTUP_TIMEOUT {
             if port_open(port) {
-                navigate_to(&window, &format!("http://127.0.0.1:{port}/"));
+                navigate_to(&window, &format!("http://127.0.0.1:{port}/?token={token}"));
                 return;
             }
             if !told && started.elapsed() > SLOW_NOTICE_AFTER {

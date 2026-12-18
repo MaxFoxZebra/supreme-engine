@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import hmac
 import http.server
 import json
 import mimetypes
 import os
+import re
 import socketserver
 import subprocess
 import sys
@@ -24,7 +26,7 @@ import traceback
 import webbrowser
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qs, quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse, urlsplit, urlunsplit
 
 from . import assistant as _asst
 from . import connectors as _conn
@@ -67,6 +69,20 @@ class ServerConfig:
     own_ports: set[int] | None = None
     open_network: bool | None = None
     embedded: bool = False
+    # The listener for the bookmark's window (letters_prep.start_clip_listener).
+    # That window opens in your own browser, from a job site, so it cannot be
+    # handed the app's key without the job site seeing it too. It gets no key
+    # and only what saving a posting takes instead: CLIP_GETS and CLIP_POSTS.
+    clip: bool = False
+
+
+# What the bookmark's window may do, and nothing else, on its own port. Any
+# program on this machine can do the same, so it is kept to adding a posting:
+# no documents, no list of your applications, no settings.
+CLIP_GETS = frozenset({"/clip", "/api/posting", "/api/clip/known"})
+CLIP_POSTS = frozenset({"/api/jobs", "/api/jobs/update"})
+CLIP_NEW_FIELDS = frozenset({"title", "company", "location", "source", "url", "description", "status"})
+CLIP_UPDATE_FIELDS = frozenset({"id", "url", "description", "title", "status"})
 
 
 class Server(socketserver.ThreadingTCPServer):
@@ -114,14 +130,24 @@ def _render_html_with_boot(template: str, token: str | None) -> bytes:
 # GET routes
 # ---------------------------------------------------------------------------
 
+# The page is handed the key only when the request for it already carried
+# it: the desktop app opens /?token=..., with the key it gave the server. A
+# page that served it to whoever asked would make the key worth nothing.
+LOCKED_PAGE = (b"<!doctype html><meta charset=utf-8><title>CV Studio</title>"
+               b"<p style='font:15px system-ui;margin:40px'>Open CV Studio from its app.</p>")
+
+
 @get("/")
 def _get_index(h: Handler, q: dict):
+    if h._token() is not None and not h._authed():
+        return h._send(401, LOCKED_PAGE, "text/html; charset=utf-8")
     h._send(200, _render_html_with_boot(INDEX_HTML, h._token()), "text/html; charset=utf-8")
 
 
 @get("/clip")
 def _get_clip_page(h: Handler, q: dict):
-    h._send(200, _render_html_with_boot(CLIP_HTML, h._token()), "text/html; charset=utf-8")
+    # Its own listener has no key, and the app's never reaches this page.
+    h._send(200, _render_html_with_boot(CLIP_HTML, None), "text/html; charset=utf-8")
 
 
 @get("/api/docs")
@@ -305,6 +331,34 @@ def _get_posting(h: Handler, q: dict):
         h._json({"error": str(exc)}, 422)
 
 
+def _link_key(url: str) -> str:
+    """A posting's link as the bookmark's window compares it (clip.html's
+    norm): no tracking parameters, no fragment, no www, no trailing slash."""
+    try:
+        u = urlsplit(str(url or "").strip())
+    except ValueError:
+        return str(url or "").lower()
+    if not u.netloc:
+        return str(url or "").lower()
+    query = "&".join(kv for kv in u.query.split("&") if kv and not re.match(
+        r"(?i)^(utm_|ref|refId|trk|tracking|src|source|from)", kv))
+    return (u.netloc.removeprefix("www.") + u.path.rstrip("/") + ("?" + query if query else "")).lower()
+
+
+@get("/api/clip/known")
+def _get_clip_known(h: Handler, q: dict):
+    """The one application saved with this link, if any: what the bookmark's
+    window needs to offer updating it rather than adding it twice."""
+    if not _require_jobs(h):
+        return
+    want = _link_key((q.get("url") or [""])[0])
+    hit = next((j for j in jobstore.list_jobs(ctx.workspace)
+                if want and j.get("url") and _link_key(j["url"]) == want), None)
+    h._json({"job": hit and {"id": hit["id"], "company": hit.get("company"), "title": hit.get("title"),
+                             "url": hit.get("url"),
+                             "has_posting": bool((hit.get("description") or "").strip())}})
+
+
 @get("/api/clip")
 def _get_clip_info(h: Handler, q: dict):
     h._json({
@@ -415,9 +469,20 @@ def _get_asset(h: Handler, q: dict):
 # POST routes
 # ---------------------------------------------------------------------------
 
+def _savable(raw) -> Path:
+    """A CV or a letter in the workspace, and nothing else: not a script, not
+    the app's own bookkeeping (its files start with a dot), not the tracker."""
+    p = safe_path(str(raw or ""))
+    parts = Path(rel(p)).parts if p != ctx.workspace.resolve() else ()
+    if (not parts or any(x.startswith(".") for x in parts) or parts[0] == "tracker"
+            or not (is_letter(p) or p.suffix.lower() in (".yaml", ".yml"))):
+        raise PermissionError("Only CVs and letters can be saved here.")
+    return p
+
+
 @post("/api/save")
 def _post_save(h: Handler, payload: dict):
-    p = safe_path(payload["path"])
+    p = _savable(payload.get("path"))
     if is_letter(p):
         return h._json({"ok": True, **_lp.save_letter(p, payload)})
     wrote = {}
@@ -672,9 +737,17 @@ def _post_reveal(h: Handler, payload: dict):
         target.mkdir(parents=True, exist_ok=True)
     elif sub_:
         target = safe_path(sub_)
+    if not target.exists():
+        return h._json({"error": "file not found"}, 404)
+    # A folder opens; anything else is shown selected in its folder, never
+    # opened. Opening is running, for a script, and on macOS for an app
+    # bundle, which is a folder with a suffix.
+    if not target.is_dir() or (sys.platform == "darwin" and target.suffix):
+        _ws.show_file(target)
+        return h._json({"ok": True})
     try:
         if sys.platform == "win32":
-            os.startfile(target)  # noqa: S606
+            subprocess.Popen(["explorer", str(target)])  # noqa: S603, S607
         elif sys.platform == "darwin":
             subprocess.Popen(["open", str(target)])
         else:
@@ -846,6 +919,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         cfg = self._cfg()
         return cfg.api_token if cfg is not None else ctx.api_token
 
+    def _clip(self) -> bool:
+        cfg = self._cfg()
+        return bool(cfg is not None and cfg.clip)
+
     def _own_ports(self) -> set[int]:
         cfg = self._cfg()
         return cfg.own_ports if (cfg is not None and cfg.own_ports is not None) else ctx.own_ports
@@ -905,7 +982,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return True
         supplied = self.headers.get("X-API-Key") or parse_qs(
             urlparse(self.path).query).get("token", [None])[0]
-        return supplied == token
+        return supplied is not None and hmac.compare_digest(
+            supplied.encode("utf-8"), token.encode("utf-8"))
 
     def do_GET(self):
         with ctx.actor(is_mcp=False, client_id=None, client_agent=None):
@@ -916,6 +994,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json({"error": "not found"}, 404)
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        if self._clip() and u.path not in CLIP_GETS and not u.path.startswith("/static/"):
+            return self._json({"error": "not found"}, 404)
         if u.path.startswith("/api/") and u.path != "/api/docs" and not self._authed():
             return self._json({"error": "unauthorised: supply X-API-Key"}, 401)
         try:
@@ -1005,6 +1085,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not (self._addressed_here() and self._from_here()):
             return self._json({"error": "not found"}, 404)
         u = urlparse(self.path)
+        if self._clip() and u.path not in CLIP_POSTS:
+            return self._json({"error": "not found"}, 404)
         if u.path.startswith("/api/") and not self._authed():
             return self._json({"error": "unauthorised: supply X-API-Key"}, 401)
         try:
@@ -1012,6 +1094,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(n) or b"{}")
         except (json.JSONDecodeError, ValueError):
             return self._json({"error": "bad request"}, 400)
+        if not isinstance(payload, dict):
+            return self._json({"error": "bad request"}, 400)
+        if self._clip():
+            # A posting and where it came from; a new one starts as pending
+            # and the window may mark it applied. Nothing else about it.
+            keep = CLIP_NEW_FIELDS if u.path == "/api/jobs" else CLIP_UPDATE_FIELDS
+            payload = {k: v for k, v in payload.items() if k in keep}
+            if payload.get("status") not in (None, "pending", "applied"):
+                return self._json({"error": "bad request"}, 400)
         try:
             fn = POST_ROUTES.get(u.path)
             if fn is not None:
@@ -1025,8 +1116,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def make_clip_server(port: int) -> Server:
-    """Create the loopback listener for the Save to CV Studio bookmarklet."""
-    return Server(("127.0.0.1", port), Handler)
+    """Create the loopback listener for the Save to CV Studio bookmarklet:
+    no key, and only what saving a posting takes (ServerConfig.clip)."""
+    return Server(("127.0.0.1", port), Handler,
+                  config=ServerConfig(api_token=None, own_ports=None, open_network=False, clip=True))
 
 
 def start_embedded_server(port: int, token: str) -> Server:

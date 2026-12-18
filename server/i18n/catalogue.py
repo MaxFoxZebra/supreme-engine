@@ -649,6 +649,7 @@ C = {
     "One line — A label and its details, side by side": ("Une ligne — Un libellé et ses détails, côte à côte", "Una línea — Una etiqueta y sus detalles, lado a lado", "Uma linha — Um rótulo e seus detalhes, lado a lado"),
     "One notification for all the ones due that day, and the ones already late.": ("Une seule notification pour celles du jour et celles déjà en retard.", "Una sola notificación para los del día y los que ya van con retraso.", "Uma notificação para os do dia e os já atrasados."),
     "Only the company and the role are required. Everything else can come later.": ("Seuls l'entreprise et le poste sont requis. Le reste peut venir plus tard.", "Solo se piden la empresa y el puesto. Lo demás puede venir después.", "Só a empresa e o cargo são obrigatórios. O resto pode vir depois."),
+    "Only CVs and letters can be saved here.": ("Seuls les CV et les lettres peuvent être enregistrés ici.", "Aquí solo se pueden guardar CV y cartas.", "Só currículos e cartas podem ser salvos aqui."),
     "Only the first kind points at the CV.": ("Seules les premières mettent en cause le CV.", "Solo las primeras apuntan al CV.", "Só as primeiras apontam para o CV."),
     "Only the formatting changed.": ("Seule la mise en forme a changé.", "Solo cambió el formato.", "Só a formatação mudou."),
     "Only this document. The base CV keeps its own.": ("Ce document seulement. Le CV de base garde les siens.", "Solo este documento. El CV base conserva los suyos.", "Só este documento. O CV base mantém os dele."),

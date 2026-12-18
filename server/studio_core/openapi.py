@@ -18,10 +18,11 @@ def openapi_spec() -> dict:
             "title": "CV Studio local API",
             "version": ctx.version,
             "description": (
-                "Read, edit and render CVs. Binds to 127.0.0.1 by default with no "
-                "authentication. Start the server with --token to require an "
-                "X-API-Key header; a token is generated automatically when "
-                "binding beyond loopback."),
+                "Read, edit and render CVs. Binds to 127.0.0.1. The desktop app "
+                "always starts it with a key, required as an X-API-Key header "
+                "(or ?token=) on every request; started by hand, --token or "
+                "CVSTUDIO_TOKEN sets one, and one is generated when binding "
+                "beyond loopback."),
         },
         "paths": {
             "/api/state": {"get": {"summary": "Workspace, documents, themes, fonts",
@@ -187,6 +188,11 @@ def openapi_spec() -> dict:
             "/api/posting": {"get": {"summary":
                 "The posting at a link (?url=), read from its job board's own "
                 "record: title, company, location, description as Markdown",
+                "responses": ok}},
+            "/api/clip/known": {"get": {"summary":
+                "The application saved with this posting link, if any (the bookmark's window)",
+                "parameters": [{"name": "url", "in": "query", "required": True,
+                                "schema": {"type": "string"}}],
                 "responses": ok}},
             "/api/clip": {"get": {"summary":
                 "Save to CV Studio, the bookmark: the fixed port its window is "

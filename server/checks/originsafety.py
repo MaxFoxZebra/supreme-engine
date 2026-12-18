@@ -80,9 +80,12 @@ def main() -> int:
 
         check("the app's own page can write",
               ask(port, "POST", "/api/prefs", {"Host": here, "Origin": f"http://{here}", **J}, pref) == 200)
-        check("the bookmark's window can write",
-              ask(clip, "POST", "/api/prefs", {"Host": f"127.0.0.1:{clip}",
-                                               "Origin": f"http://127.0.0.1:{clip}", **J}, pref) == 200)
+        cliph = {"Host": f"127.0.0.1:{clip}", "Origin": f"http://127.0.0.1:{clip}", **J}
+        check("the bookmark's window can save a posting",
+              ask(clip, "POST", "/api/jobs", cliph,
+                  json.dumps({"title": "Engineer", "company": "Acme"}).encode()) == 200)
+        check("and nothing else (authtest.py has the rest)",
+              ask(clip, "POST", "/api/prefs", cliph, pref) == 404)
         check("a script can write", ask(port, "POST", "/api/prefs", {"Host": here, **J}, pref) == 200)
         check("another site's page cannot",
               ask(port, "POST", "/api/prefs", {"Host": here, "Origin": "https://evil.example", **J}, pref) == 404)

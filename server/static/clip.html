@@ -142,8 +142,6 @@ const payOf=j=>{ const b=j.baseSalary; if(!b||!b.value) return ""; const v=b.val
 /* Links are kept, and matched, without the tracking noise boards add. */
 const clean=u=>{ try{ const x=new URL(u); [...x.searchParams.keys()].forEach(k=>{ if(/^(utm_|ref|refId|trk|tracking|src|source|from)/i.test(k)) x.searchParams.delete(k) });
   x.hash=""; return x.toString() }catch(e){ return String(u||"") } };
-const norm=u=>{ try{ const x=new URL(clean(u));
-  return (x.host.replace(/^www\./,"")+x.pathname.replace(/\/+$/,"")+(x.search||"")).toLowerCase() }catch(e){ return String(u||"").toLowerCase() } };
 
 let PAGE=null, KNOWN=null, POST="", RENAME="", VIA="";
 function show(id){ ["wait","form","done"].forEach(k=>$("#"+k).hidden=k!==id) }
@@ -199,15 +197,14 @@ async function receive(d){
     :t("Select the posting's text on the page, then click the button again.");
   show("form");
   try{
-    const r=await api("/api/jobs");
-    KNOWN=(r.jobs||[]).find(x=>x.url&&norm(x.url)===norm(j.url||d.url))||null;
+    KNOWN=(await api("/api/clip/known?url="+encodeURIComponent(j.url||d.url))).job||null;
   }catch(e){ KNOWN=null }
   if(KNOWN){
     $("#f-head").textContent=t("Already in CV Studio");
     $("#f-sub").textContent=t("Same link as an application you track");
     $("#known").hidden=false; $("#fields").hidden=true;
     $("#k-name").textContent=KNOWN.company+" · "+KNOWN.title;
-    const has=(KNOWN.description||"").trim();
+    const has=KNOWN.has_posting;
     $("#k-line").textContent=has?t("Its posting is saved already."):t("Its posting was never saved: this page has it.");
     /* The page's own title wins over one typed or guessed when the row was
        added: offered, ticked, never done silently. */
