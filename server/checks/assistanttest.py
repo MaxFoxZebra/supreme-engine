@@ -7,8 +7,8 @@ Claude Code is not on the runner and no account is, so a stand-in `claude`
 does: `auth status --json`, `auth login`, and `-p` with stream-json out. What
 is checked is this side: the status the panel gets, the sign-in started, the
 one command a turn runs (CV Studio's tools and nothing else), what the stream
-becomes, one turn at a time, stopping, a new conversation, and an API key in
-the environment never reaching the turn.
+becomes, one turn at a time, stopping, a new conversation, an API key in the
+environment never reaching the turn, and released builds not having it at all.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ os.environ["LOCALAPPDATA"] = os.environ["XDG_DATA_HOME"]
 import studio  # noqa: E402,F401
 from studio_core import assistant as A  # noqa: E402
 from studio_core import connectors as C  # noqa: E402
+from studio_core import http_server as H  # noqa: E402
+from studio_core import openapi as O  # noqa: E402
 from studio_core.context import ctx  # noqa: E402
 
 fails = 0
@@ -207,6 +209,37 @@ def main() -> int:
           (seen.get(C.ASSISTANT_ID) or {}).get("agent") == "Assistant", json.dumps(seen))
     check("and does not make Claude Desktop look connected",
           "claude" not in seen and C.ai_status("claude")["last_seen"] is None, json.dumps(seen))
+
+    print("Not in a released build")
+    import http.client
+    srv = H.start_embedded_server(0, "k")
+    port = srv.server_address[1]
+    srv.config.own_ports.add(port)
+
+    def ask(method: str, path: str) -> tuple[int, dict]:
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+        c.request(method, path, body=b"{}" if method == "POST" else None,
+                  headers={"X-API-Key": "k", "Content-Type": "application/json"})
+        r = c.getresponse()
+        return r.status, json.loads(r.read() or b"{}")
+
+    routes = [("GET", "/api/assistant"), ("GET", "/api/assistant/events"), ("POST", "/api/assistant/login"),
+              ("POST", "/api/assistant/ask"), ("POST", "/api/assistant/stop"), ("POST", "/api/assistant/reset")]
+    check("a source checkout has it", ask("GET", "/api/state")[1].get("assistant") is True
+          and ask("GET", "/api/assistant")[0] == 200)
+    sys.frozen = True
+    try:
+        got = {f"{m} {p}": ask(m, p)[0] for m, p in routes}
+        shown = ask("GET", "/api/state")[1].get("assistant")
+        listed = [p for p in O.openapi_spec()["paths"] if p.startswith("/api/assistant")]
+    finally:
+        del sys.frozen
+        srv.shutdown()
+    check("a frozen one answers none of its routes", set(got.values()) == {404}, json.dumps(got))
+    check("tells the page to leave its button hidden", shown is False, str(shown))
+    check("and does not list it in the reference", listed == [], str(listed))
+    page = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text(encoding="utf-8")
+    check("the button starts hidden", 'id="btn-asst" hidden' in page)
 
     print("Launching from a source checkout")
     launch = C.server_launch()

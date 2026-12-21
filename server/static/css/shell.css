@@ -362,6 +362,7 @@ main{flex:1;min-height:0;display:flex;background:var(--app)}
    the page or the list while the conversation stays open. Under sheets and
    dialogs, which open from it or on top of it. */
 .cbtn.asst-btn{display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:16px}
+.cbtn.asst-btn[hidden]{display:none}
 .cbtn.asst-btn svg{color:#D97757}
 .cbtn.asst-btn[aria-expanded=true]{background:var(--c600);border-color:var(--c-hover);color:#fff}
 .asst{position:fixed;top:64px;right:12px;bottom:12px;width:400px;max-width:calc(100% - 24px);

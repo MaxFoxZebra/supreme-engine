@@ -136,6 +136,7 @@ async function boot(){
   let d;
   try{ d=await api("/api/state") }catch(e){ return window.studioError(e.message) }
   S.state=d;
+  $("#btn-asst").hidden=!d.assistant;   /* released builds do not have it */
   /* Back where you left off. Which half of the split you work in is a habit,
      not a per-document setting, so it is remembered with the other
      per-machine conveniences. */

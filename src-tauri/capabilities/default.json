@@ -1,16 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Window controls for the custom title bar, and the notification the Jobs view raises when an application needs attention.",
+  "description": "Window controls for the custom title bar, and the notification the Jobs view raises when an application needs attention. For the app's own page only: it is served through the app's cvs scheme, which Tauri counts as local, so no web address is given these.",
   "windows": [
     "main"
   ],
-  "remote": {
-    "urls": [
-      "http://127.0.0.1:*/*",
-      "http://localhost:*/*"
-    ]
-  },
   "permissions": [
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",

@@ -96,8 +96,9 @@ const API_TOKEN=__API_TOKEN__;
   <button class="samp-pill" id="samp-pill" hidden title="Back to your own workspace">
     <i aria-hidden="true"></i>Sample data<b>Back to my workspace</b></button>
   <!-- The assistant: the Claude Code the user installed and signed in to
-       themselves, answering inside the app (studio_core/assistant.py). -->
-  <button class="cbtn asst-btn" id="btn-asst" title="Assistant, powered by Claude"
+       themselves, answering inside the app (studio_core/assistant.py). Shown
+       only where the server has it, which released builds do not. -->
+  <button class="cbtn asst-btn" id="btn-asst" hidden title="Assistant, powered by Claude"
     aria-label="Assistant" aria-expanded="false" aria-controls="asst"><svg width="13" height="13"
     viewBox="0 0 24 24" aria-hidden="true"><use href="#claude-mark"/></svg><span>Assistant</span></button>
   <button class="cbtn ai" id="btn-ai" title="AI clients" aria-label="AI clients">

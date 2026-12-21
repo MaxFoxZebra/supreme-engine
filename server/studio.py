@@ -133,6 +133,27 @@ if __name__ != "__main__":
     sys.modules[__name__].__class__ = _StudioModule
 
 
+def boot(args) -> None:
+    """Everything the app's Python side does before it answers anything,
+    shared by the HTTP server below and the desktop app's worker (worker.py):
+    the version the shell reports, exiting with the shell, the workspace,
+    fonts, backups, history and the AI clients' configs."""
+    if args.app_version:
+        ctx.version = args.app_version
+    if args.parent_pid:
+        if not args.embedded:
+            workspace.log_to_file()
+        workspace.watch_parent(args.parent_pid)
+    ctx.workspace = Path(args.workspace).resolve() if args.workspace else DEFAULT_WORKSPACE
+    ctx.first_run = workspace.bootstrap(ctx.workspace)
+    cjkfonts.register()
+    if not args.embedded:
+        history_scans.start_backups()
+    threading.Thread(target=history_scans.note_history, args=("elsewhere",), daemon=True).start()
+    if not args.embedded:
+        connectors.start_connector_refresh()
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -159,22 +180,7 @@ def main() -> int:
                     help="Serve the page without desktop-only background jobs.")
     args = ap.parse_args()
     imported = time.time()
-
-    if args.app_version:
-        ctx.version = args.app_version
-    if args.parent_pid:
-        if not args.embedded:
-            workspace.log_to_file()
-        workspace.watch_parent(args.parent_pid)
-
-    ctx.workspace = Path(args.workspace).resolve() if args.workspace else DEFAULT_WORKSPACE
-    ctx.first_run = workspace.bootstrap(ctx.workspace)
-    cjkfonts.register()
-    if not args.embedded:
-        history_scans.start_backups()
-    threading.Thread(target=history_scans.note_history, args=("elsewhere",), daemon=True).start()
-    if not args.embedded:
-        connectors.start_connector_refresh()
+    boot(args)
     ready = time.time()
 
     # The desktop app hands its key over in the environment, where other

@@ -1,0 +1,36 @@
+[package]
+name = "cvstudio-core"
+version = "0.50.4"
+description = "CV Studio's core: the router every request from the app goes through, and the Python worker behind it"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+base64 = "0.22"
+saphyr-parser = "0.4.1"
+jiff = "0.2"
+caseless = "0.2.2"
+unicode-normalization = "0.1.26"
+unicode-general-category = "1.1.0"
+sha1 = "0.11.0"
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+dunce = "1.0.5"
+
+# A stand-in worker for the tests: speaks worker.py's protocol, needs no Python.
+[[bin]]
+name = "fake-worker"
+path = "src/bin/fake_worker.rs"
+test = false
+doc = false
+
+# The core's tracker from the command line, for server/checks/coretest.py to
+# compare with Python's.
+[[bin]]
+name = "core-tool"
+path = "src/bin/core_tool.rs"
+test = false
+doc = false

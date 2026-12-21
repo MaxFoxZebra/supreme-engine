@@ -1,65 +1,68 @@
-// CV Studio: native shell around the bundled RenderCV server.
+// CV Studio: native shell around the app's core and its Python worker.
 //
 // Rendering a CV means running RenderCV, which is Python, so the app cannot be
 // pure Rust without reimplementing its Typst templating. Rather than making the
 // user install a Python toolchain, the Python side is frozen with PyInstaller
-// and shipped as a bundled resource; this shell supervises it and points the OS
-// webview at it. That keeps the Rust binary small, keeps the comment-preserving
-// YAML round-trip (a Rust YAML crate would silently drop comments), and means
-// the app works on a machine with nothing installed.
+// and shipped as a bundled resource. This shell starts it as a worker on a pipe
+// (crates/core) and serves the page and every request through its own `cvs`
+// scheme, so nothing listens on a network port for the app: no other program
+// on the machine can reach the user's documents through it.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
-use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::process::{Child, Command};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use cvstudio_core::{api, csp, prefs, Request, Router, Worker, WorkerSpec};
+use tauri::http;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-const SERVER_EXE: &str = if cfg!(windows) { "cv-studio-server.exe" } else { "cv-studio-server" };
+const SERVER_EXE: &str = if cfg!(windows) {
+    "cv-studio-server.exe"
+} else {
+    "cv-studio-server"
+};
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(300);
 const SLOW_NOTICE_AFTER: Duration = Duration::from_secs(45);
-const POLL_INTERVAL: Duration = Duration::from_millis(150);
 
-/// Holds the child server process so it is cleanly terminated and reaped on exit.
-struct ServerState(Mutex<Option<Child>>);
+/// The scheme the app's page and requests go through.
+const SCHEME: &str = "cvs";
 
-impl ServerState {
-    fn new() -> Self {
-        Self(Mutex::new(None))
-    }
+/// Where the page lives. WebView2 on Windows reaches a custom scheme as
+/// `http://<scheme>.localhost`; the other webviews as `<scheme>://localhost`.
+fn app_url() -> tauri::Url {
+    let url = if cfg!(windows) {
+        format!("http://{SCHEME}.localhost/")
+    } else {
+        format!("{SCHEME}://localhost/")
+    };
+    url.parse().expect("a valid URL")
+}
 
-    fn set(&self, child: Child) {
-        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        *guard = Some(child);
+/// The router once the worker is up, and the worker, to stop it on exit.
+#[derive(Default)]
+struct Core {
+    router: Mutex<Option<Arc<Router>>>,
+    worker: Mutex<Option<Arc<Worker>>>,
+}
+
+impl Core {
+    fn router(&self) -> Option<Arc<Router>> {
+        self.router
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     fn stop(&self) {
-        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(mut child) = guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        self.router.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(w) = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            w.stop();
         }
     }
-}
-
-/// Ask the OS for an unused loopback port, then release it.
-fn free_port() -> u16 {
-    TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|l| l.local_addr())
-        .map(|a| a.port())
-        .unwrap_or(8722)
 }
 
 /// Find the frozen server: bundled resource first, then dev build output.
@@ -72,66 +75,91 @@ fn locate_server(app: &tauri::AppHandle) -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(d) = exe.parent() {
             candidates.push(d.join("server-dist").join(SERVER_EXE));
-            candidates.push(d.join("../../../server/dist/cv-studio-server").join(SERVER_EXE));
+            candidates.push(
+                d.join("../../../server/dist/cv-studio-server")
+                    .join(SERVER_EXE),
+            );
         }
     }
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// The key the server asks of every request, new at each launch: 256 bits as
-/// hex. Without one, any program on this machine, or another account on it,
-/// could read and change the user's documents through the server's port.
-///
-/// From the standard library's RandomState, whose SipHash keys come from the
-/// operating system's random source, so no crate is added for it: each hash
-/// of a counter under those secret keys is 64 unpredictable bits.
-fn new_token() -> String {
-    let keys = RandomState::new();
-    (0u64..4)
-        .map(|i| {
-            let mut h = keys.build_hasher();
-            h.write_u64(i);
-            format!("{:016x}", h.finish())
-        })
-        .collect()
+/// How to start the worker: the bundled frozen one, or, in a debug build with
+/// `CVSTUDIO_PYTHON` set, the source checkout's with that interpreter:
+///     CVSTUDIO_PYTHON=server/.venv/bin/python cargo run
+fn worker_spec(app: &tauri::AppHandle) -> Option<WorkerSpec> {
+    #[cfg(debug_assertions)]
+    if let Some(python) = std::env::var_os("CVSTUDIO_PYTHON") {
+        let server = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../server");
+        let mut spec = WorkerSpec::new(python).arg(server.join("server_main.py"));
+        spec.cwd = Some(server);
+        return Some(with_worker_args(spec));
+    }
+    let exe = locate_server(app)?;
+    let mut spec = WorkerSpec::new(&exe);
+    spec.cwd = exe.parent().map(PathBuf::from);
+    Some(with_worker_args(spec))
 }
 
-fn port_open(port: u16) -> bool {
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+fn with_worker_args(spec: WorkerSpec) -> WorkerSpec {
+    let mut spec = spec
+        .arg("--worker")
+        .arg("--parent-pid")
+        .arg(std::process::id().to_string())
+        .arg("--app-version")
+        .arg(env!("CARGO_PKG_VERSION"));
+    if let Ok(t) = SystemTime::now().duration_since(UNIX_EPOCH) {
+        spec = spec.arg("--spawned-at").arg(t.as_millis().to_string());
+    }
+    if let Some(ws) = std::env::var_os("CVSTUDIO_WORKSPACE") {
+        spec = spec.arg("--workspace").arg(ws);
+    }
+    spec.ready_timeout = STARTUP_TIMEOUT;
+    spec
 }
 
-/// The preferences file kept beside the app (matches `cjkfonts.app_data_dir`).
-fn prefs_file() -> Option<PathBuf> {
-    if let Some(override_dir) = std::env::var_os("CVSTUDIO_DATA_DIR") {
-        return Some(PathBuf::from(override_dir).join("prefs.json"));
+/// Answer one request to the `cvs` scheme, through the core.
+fn serve(core: Option<Arc<Router>>, req: http::Request<Vec<u8>>) -> http::Response<Vec<u8>> {
+    let Some(router) = core else {
+        return http::Response::builder()
+            .status(503)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .body(b"CV Studio is starting.".to_vec())
+            .expect("a valid response");
+    };
+    let target = req
+        .uri()
+        .path_and_query()
+        .map(|p| p.as_str().to_string())
+        .unwrap_or_else(|| "/".into());
+    let head = req.method() == http::Method::HEAD;
+    let method = req.method().as_str().to_string();
+    let request = Request::new(&method, &target, req.into_body());
+    let mut reply = router.dispatch(&request);
+    let policy = csp::harden(&mut reply);
+    let mut out = http::Response::builder()
+        .status(reply.status)
+        .header("Content-Type", &reply.ctype)
+        .header("Cache-Control", "no-store")
+        .header("X-Content-Type-Options", "nosniff");
+    if let Some(p) = policy {
+        out = out.header("Content-Security-Policy", p);
     }
-    #[cfg(windows)]
-    {
-        std::env::var_os("LOCALAPPDATA")
-            .map(|d| PathBuf::from(d).join("CV Studio").join("prefs.json"))
+    if let Some(d) = reply.disposition() {
+        out = out.header("Content-Disposition", d);
     }
-    #[cfg(target_os = "macos")]
-    {
-        std::env::var_os("HOME").map(|h| {
-            PathBuf::from(h).join("Library/Application Support/CV Studio/prefs.json")
-        })
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
-        Some(base.join("cv-studio").join("prefs.json"))
-    }
+    let body = if head { Vec::new() } else { reply.body };
+    out.body(body).unwrap_or_else(|_| {
+        http::Response::builder()
+            .status(500)
+            .body(Vec::new())
+            .expect("a valid response")
+    })
 }
 
 /// Whether closing the window should hide to tray (only when notifications are on).
 fn keep_running() -> bool {
-    let Some(v) = prefs_file()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-    else {
+    let Some(v) = prefs::path().and_then(|p| prefs::load(&p)) else {
         return false;
     };
     let flag = |k: &str, default: bool| v.get(k).and_then(|x| x.as_bool()).unwrap_or(default);
@@ -147,8 +175,8 @@ fn show_main(app: &tauri::AppHandle) {
 }
 
 fn stop_server(app: &tauri::AppHandle) {
-    if let Some(state) = app.try_state::<ServerState>() {
-        state.stop();
+    if let Some(core) = app.try_state::<Core>() {
+        core.stop();
     }
 }
 
@@ -156,12 +184,16 @@ fn js_quote(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
 }
 
+#[cfg(debug_assertions)]
 fn navigate_to(window: &WebviewWindow, url: &str) {
-    let _ = window.eval(&format!("location.replace({})", js_quote(url)));
+    let _ = window.eval(format!("location.replace({})", js_quote(url)));
 }
 
 fn show_error(window: &WebviewWindow, msg: &str) {
-    let _ = window.eval(&format!("window.studioError && window.studioError({})", js_quote(msg)));
+    let _ = window.eval(format!(
+        "window.studioError && window.studioError({})",
+        js_quote(msg)
+    ));
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -186,104 +218,116 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-fn launch_packaged_server(handle: tauri::AppHandle, window: WebviewWindow, port: u16) {
-    let server = locate_server(&handle);
-    let token = new_token();
+/// Start the worker, then show the app. The first start of a frozen app can
+/// take a while (it unpacks itself), so the loading page is told if it is slow.
+fn launch(handle: tauri::AppHandle, window: WebviewWindow) {
+    let spec = worker_spec(&handle);
     std::thread::spawn(move || {
-        let Some(server) = server else {
+        let Some(spec) = spec else {
             show_error(
                 &window,
                 "The renderer is missing from this installation. Reinstall CV Studio.",
             );
             return;
         };
-
-        let mut cmd = Command::new(&server);
-        cmd.arg("--port")
-            .arg(port.to_string())
-            .arg("--parent-pid")
-            .arg(std::process::id().to_string())
-            .arg("--app-version")
-            .arg(env!("CARGO_PKG_VERSION"));
-
-        if let Ok(t) = SystemTime::now().duration_since(UNIX_EPOCH) {
-            cmd.arg("--spawned-at").arg(t.as_millis().to_string());
+        let worker = Arc::new(Worker::new(spec));
+        if let Some(core) = handle.try_state::<Core>() {
+            *core.worker.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker.clone());
         }
-        // In the environment rather than on the command line, which every
-        // account on the machine can list. The server takes it out of its own.
-        cmd.env("CVSTUDIO_TOKEN", &token);
-        if let Some(dir) = server.parent() {
-            cmd.current_dir(dir);
-        }
-        #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
 
-        match cmd.spawn() {
-            Ok(child) => {
-                if let Some(state) = handle.try_state::<ServerState>() {
-                    state.set(child);
+        let slow = {
+            let window = window.clone();
+            let started = Instant::now();
+            let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let flag = done.clone();
+            std::thread::spawn(move || {
+                while started.elapsed() < SLOW_NOTICE_AFTER {
+                    if flag.load(std::sync::atomic::Ordering::SeqCst) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
                 }
-            }
-            Err(e) => {
-                show_error(&window, &format!("Could not start the renderer: {e}"));
-                return;
-            }
+                if !flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    let _ = window.eval("window.studioSlow && window.studioSlow()");
+                }
+            });
+            done
+        };
+        let started = worker.start();
+        slow.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Err(e) = started {
+            show_error(&window, &format!("The renderer could not start: it {e}."));
+            return;
         }
 
-        let started = Instant::now();
-        let mut told = false;
-        while started.elapsed() < STARTUP_TIMEOUT {
-            if port_open(port) {
-                navigate_to(&window, &format!("http://127.0.0.1:{port}/?token={token}"));
-                return;
-            }
-            if !told && started.elapsed() > SLOW_NOTICE_AFTER {
-                told = true;
-                let _ = window.eval("window.studioSlow && window.studioSlow()");
-            }
-            std::thread::sleep(POLL_INTERVAL);
+        let router = Arc::new(api::router(worker));
+        if let Some(core) = handle.try_state::<Core>() {
+            *core.router.lock().unwrap_or_else(|e| e.into_inner()) = Some(router);
         }
-        show_error(&window, "The renderer did not start within five minutes.");
+        let _ = window.navigate(app_url());
     });
 }
 
 fn main() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app)
+        }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
-        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
-        .manage(ServerState::new())
+        .manage(Core::default())
+        // The page and every request it makes. Each is answered on its own
+        // thread: a render must not hold up the webview or other requests.
+        .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| {
+            let core = ctx
+                .app_handle()
+                .try_state::<Core>()
+                .and_then(|c| c.router());
+            std::thread::spawn(move || responder.respond(serve(core, request)));
+        })
         .setup(|app| {
             setup_tray(app)?;
 
-            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("CV Studio")
-                .inner_size(1480.0, 960.0)
-                .min_inner_size(940.0, 620.0)
-                .decorations(false)
-                .focused(false)
-                .build()?;
+            let window =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("CV Studio")
+                    .inner_size(1480.0, 960.0)
+                    .min_inner_size(940.0, 620.0)
+                    .decorations(false)
+                    .focused(false)
+                    .build()?;
 
-            // Development escape hatch: attach to an already-running dev server.
+            // Development escape hatch, debug builds only: attach to a dev
+            // server already running, and let that page use the window.
             //     python server/dev.py --no-open
             //     CVSTUDIO_DEV_URL=http://127.0.0.1:8722 cargo run
+            #[cfg(debug_assertions)]
             if let Ok(dev_url) = std::env::var("CVSTUDIO_DEV_URL") {
+                let url = format!("{}/", dev_url.trim_end_matches('/'));
+                app.add_capability(
+                    tauri::ipc::CapabilityBuilder::new("dev-server")
+                        .remote(format!("{url}*"))
+                        .window("main")
+                        .permission("core:default")
+                        .permission("core:window:allow-minimize")
+                        .permission("core:window:allow-toggle-maximize")
+                        .permission("core:window:allow-is-maximized")
+                        .permission("core:window:allow-close")
+                        .permission("core:window:allow-start-dragging")
+                        .permission("core:window:allow-set-title"),
+                )?;
                 let w = window.clone();
-                std::thread::spawn(move || {
-                    let url = format!("{}/", dev_url.trim_end_matches('/'));
-                    navigate_to(&w, &url);
-                });
+                std::thread::spawn(move || navigate_to(&w, &url));
                 return Ok(());
             }
 
-            launch_packaged_server(app.handle().clone(), window, free_port());
+            launch(app.handle().clone(), window);
             Ok(())
         })
         .on_window_event(|window, event| match event {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from . import connectors as _conn
+from . import assistant
 from .context import ctx
 
 
@@ -12,7 +13,7 @@ def openapi_spec() -> dict:
         return {"required": True, "content": {"application/json": {
             "schema": {"type": "object", "properties": props}}}}
     ok = {"200": {"description": "OK"}}
-    return {
+    spec = {
         "openapi": "3.1.0",
         "info": {
             "title": "CV Studio local API",
@@ -348,5 +349,7 @@ def openapi_spec() -> dict:
         "components": {"securitySchemes": {"apiKey": {
             "type": "apiKey", "in": "header", "name": "X-API-Key"}}},
     }
-
-
+    if not assistant.available():       # a released build does not have it
+        spec["paths"] = {p: v for p, v in spec["paths"].items()
+                         if not p.startswith("/api/assistant")}
+    return spec

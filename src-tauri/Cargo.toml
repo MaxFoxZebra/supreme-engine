@@ -10,7 +10,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-shell = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
@@ -19,6 +18,7 @@ tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+cvstudio-core = { path = "crates/core" }
 
 [profile.release]
 # The whole point of this stack is a small binary: strip symbols, optimise for
@@ -28,3 +28,9 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# The app and its core. The core is a plain library (no webview), so its tests
+# run anywhere; it stays under src-tauri so the build's target folder is where
+# the release workflow looks.
+[workspace]
+members = ["crates/core"]

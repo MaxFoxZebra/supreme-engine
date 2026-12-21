@@ -1,8 +1,9 @@
 """PyInstaller entry point for CV Studio's Python side.
 
-One binary, two modes:
+One binary, three modes:
   --mcp            speak MCP over stdio, for Claude Desktop and other AI clients
-  (default)        run the local HTTP server the desktop app talks to
+  --worker         answer the desktop app over a pipe (worker.py): no port
+  (default)        run the local HTTP server, for development and scripts
 """
 import time
 
@@ -25,6 +26,11 @@ if __name__ == "__main__":
                 client = argv[i + 1]
         import mcp_server
         sys.exit(mcp_server.main(workspace, client))
+    if "--worker" in sys.argv:
+        import studio
+        studio.STARTED = STARTED
+        import worker
+        sys.exit(worker.main([a for a in sys.argv[1:] if a != "--worker"]))
     import studio
     studio.STARTED = STARTED
     sys.exit(studio.main())

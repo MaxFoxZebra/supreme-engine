@@ -15,7 +15,8 @@ model's and reviewed in the app like any other client's.
 
 Usage on a subscription through `claude -p` is programmatic use as Anthropic
 counts it, and Anthropic has not said that a third-party app may start this
-sign-in. That is why this is a prototype, off the main path.
+sign-in. That is why this is a prototype, and why released builds do not have
+it: see available().
 """
 
 from __future__ import annotations
@@ -55,6 +56,15 @@ INPUT_MAX = 8_000          # what the user can send in one message
 
 _lock = threading.Lock()
 _state: dict = {"session": None, "turn": None, "login": None}
+
+
+def available() -> bool:
+    """Whether this copy of the app has the assistant at all. Only a source
+    checkout does: Anthropic does not let a third-party product offer the
+    claude.ai sign-in without its approval, and a frozen build is one that
+    goes to other people. No setting turns it on. Once approved, this is the
+    one place to change."""
+    return not getattr(sys, "frozen", False)
 
 
 class Turn:

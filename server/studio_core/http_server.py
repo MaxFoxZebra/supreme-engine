@@ -112,6 +112,14 @@ def post(path: str):
     return wrap
 
 
+def _route(table: dict[str, Callable], path: str) -> Callable | None:
+    """The handler for a path. The assistant's are not there at all in a
+    build that does not have it, whatever asks (assistant.available)."""
+    if path.startswith("/api/assistant") and not _asst.available():
+        return None
+    return table.get(path)
+
+
 def _require_jobs(h: Handler) -> bool:
     if jobstore is None:
         h._json({"error": "job store unavailable"}, 501)
@@ -177,6 +185,7 @@ def _get_state(h: Handler, q: dict):
         "starter": _ws.starter_untouched(),
         "version": ctx.version,
         "platform": sys.platform,
+        "assistant": _asst.available(),
         "server_launch": _conn.server_launch(),
         "api_token": h._token(),
         "port": h.server.server_address[1],
@@ -1003,7 +1012,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._cv_font(unquote(u.path[len("/cvfont/"):]))
             if u.path.startswith("/static/"):
                 return self._static(u.path.split("/static/", 1)[1])
-            fn = GET_ROUTES.get(u.path)
+            fn = _route(GET_ROUTES, u.path)
             if fn is not None:
                 return fn(self, q)
             return self._json({"error": "not found"}, 404)
@@ -1104,7 +1113,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if payload.get("status") not in (None, "pending", "applied"):
                 return self._json({"error": "bad request"}, 400)
         try:
-            fn = POST_ROUTES.get(u.path)
+            fn = _route(POST_ROUTES, u.path)
             if fn is not None:
                 return fn(self, payload)
             return self._json({"error": "not found"}, 404)

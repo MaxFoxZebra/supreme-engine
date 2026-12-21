@@ -106,6 +106,27 @@ def remove_photo() -> dict:
 # workspace
 # --------------------------------------------------------------------------
 
+def pid_alive(pid: int) -> bool:
+    """Whether a process is running, without signalling it (os.kill on
+    Windows would end it)."""
+    if sys.platform == "win32":
+        import ctypes
+        SYNCHRONIZE = 0x00100000
+        h = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+        if not h:
+            return False
+        try:
+            # WAIT_OBJECT_0 means the process has already exited.
+            return ctypes.windll.kernel32.WaitForSingleObject(h, 0) != 0
+        finally:
+            ctypes.windll.kernel32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except (ProcessLookupError, OSError):
+        return False
+
+
 def watch_parent(pid: int) -> None:
     """Exit when the process that launched us goes away.
 
@@ -116,22 +137,7 @@ def watch_parent(pid: int) -> None:
     orphaned process.
     """
     def alive() -> bool:
-        if sys.platform == "win32":
-            import ctypes
-            SYNCHRONIZE = 0x00100000
-            h = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE, False, pid)
-            if not h:
-                return False
-            try:
-                # WAIT_OBJECT_0 means the process has already exited.
-                return ctypes.windll.kernel32.WaitForSingleObject(h, 0) != 0
-            finally:
-                ctypes.windll.kernel32.CloseHandle(h)
-        try:
-            os.kill(pid, 0)
-            return True
-        except (ProcessLookupError, OSError):
-            return False
+        return pid_alive(pid)
 
     def loop() -> None:
         while True:
@@ -169,7 +175,7 @@ def app_file() -> Path:
     return cjkfonts.app_data_dir() / "app.json"
 
 
-def note_app_open(port: int) -> None:
+def note_app_open(port: int | None = None) -> None:
     """Written by the server the desktop app starts, never by a connector."""
     try:
         f = app_file()
@@ -202,6 +208,7 @@ def app_presence() -> dict:
     except (OSError, ValueError):
         return {"installed": False, "running": False}
     port = info.get("port") if isinstance(info, dict) else None
+    pid = info.get("pid") if isinstance(info, dict) else None
     running = False
     if isinstance(port, int) and 0 < port < 65536:
         try:
@@ -209,6 +216,10 @@ def app_presence() -> dict:
                 running = True
         except OSError:
             pass
+    elif isinstance(pid, int) and pid > 0:
+        # The desktop app speaks to its Python worker over a pipe, so there
+        # is no port to try: the worker still running says the app is.
+        running = pid_alive(pid)
     return {"installed": True, "running": running}
 
 
