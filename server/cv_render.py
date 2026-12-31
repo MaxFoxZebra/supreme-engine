@@ -72,7 +72,12 @@ def rendercv_importable() -> bool:
 
 
 def find_rendercv_exe() -> str | None:
-    """Locate the CLI, including uv's install dir which is often not yet on PATH."""
+    """Locate the CLI, including uv's install dir which is often not yet on PATH.
+
+    None for the packaged app: it draws with the RenderCV it was built with,
+    and somebody else's would be another version, or hide why ours failed."""
+    if getattr(sys, "frozen", False):
+        return None
     found = shutil.which("rendercv")
     if found:
         return found
@@ -154,7 +159,9 @@ def _render_subprocess(yaml_path: Path, out_dir: Path) -> tuple[bool, str]:
     env["PYTHONIOENCODING"] = "utf-8"
     proc = subprocess.run(
         [exe, "render", str(yaml_path), "--output-folder", str(out_dir), *FORCED],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        # Not ours: the worker is always reading its own, and on Windows a
+        # program that inherits a pipe being read waits for that read to end.
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
         env=env, cwd=str(yaml_path.parent),
     )
     return proc.returncode == 0, (proc.stdout or "") + (proc.stderr or "")

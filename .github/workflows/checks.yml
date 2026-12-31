@@ -59,6 +59,44 @@ jobs:
       - name: Tests
         run: cargo test --workspace --no-fail-fast
 
+  # Drawing a CV on Windows, where paths and pipes are their own thing: the
+  # worker by itself, then the way an AI client asks for a page.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: server
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install the server's dependencies (the release's pins)
+        run: >
+          pip install "rendercv[full]==2.8" "ruamel.yaml==0.19.1"
+          "pypdf==6.19.0" "tzdata==2026.4"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build the app and the MCP server
+        run: cargo build --manifest-path ../src-tauri/Cargo.toml -p cvstudio-app -p cvstudio-mcp
+
+      - name: The worker the app talks to over a pipe
+        run: python checks/workertest.py
+
+      - name: MCP over stdio
+        if: ${{ !cancelled() }}
+        run: python checks/mcpclient.py
+
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 30

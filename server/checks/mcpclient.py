@@ -205,7 +205,8 @@ if __name__ == "__main__":
     r = call("render_cv", {"path": doc})
     content = r["result"]["content"]
     kinds = [b.get("type") for b in content]
-    check("render_cv returns text and an image", "image" in kinds, ",".join(kinds))
+    check("render_cv returns text and an image", "image" in kinds,
+          ",".join(kinds) if "image" in kinds else str(content)[:4000])
     img = next((b for b in content if b.get("type") == "image"), None)
     if img:
         raw = base64.b64decode(img["data"])
