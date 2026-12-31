@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cvstudio_core::api::Here;
-use cvstudio_core::{library, Worker, WorkerSpec};
+use cvstudio_core::{library, place, Worker, WorkerSpec};
 use cvstudio_mcp::protocol::Server;
 use cvstudio_mcp::session::{Session, VERSION};
 use cvstudio_mcp::studio::Studio;
@@ -82,7 +82,8 @@ fn worker() -> Option<WorkerSpec> {
 fn run() -> Result<(), String> {
     let Given { ws, client } = given().ok_or("There is no home folder to keep CVs in.")?;
     library::bootstrap(&ws).map_err(|e| format!("{}: {e}", ws.display()))?;
-    let ws = ws.canonicalize().unwrap_or(ws);
+    // Not the system's own version, which on Windows starts it with \\?\.
+    let ws = place::real_path(&ws).unwrap_or(ws);
     let spec = worker().ok_or("CV Studio is not all here. Reinstall it.")?;
     let here = Here::open(Arc::new(Worker::new(spec.clone(), &ws)));
     let here = here.ok_or("There is no folder for the app's data.")?;

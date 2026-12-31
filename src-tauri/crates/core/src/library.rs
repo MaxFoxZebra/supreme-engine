@@ -550,7 +550,10 @@ mod tests {
             said(rename(&t, &ws, "profile/Ops.yaml", "my-cv")),
             "Something called my-cv.yaml already exists."
         );
-        assert_eq!(list(&ws).unwrap()[0]["base"], base);
+        // By name: Windows and the others do not sort them the same way.
+        let all = list(&ws).unwrap();
+        let ops = all.iter().find(|d| d["path"] == "profile/Ops.yaml");
+        assert_eq!(ops.unwrap()["base"], base);
         assert_eq!(said(delete(&t, &ws, "profile/none.yaml")), "gone");
         assert!(said(delete(&t, &ws, base)).starts_with("This is the base CV"));
         assert!(delete(&t, &ws, "profile/Ops.yaml").is_ok());
