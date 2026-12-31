@@ -1,6 +1,6 @@
 [package]
 name = "cvstudio-app"
-version = "0.50.4"
+version = "0.51.0"
 description = "CV Studio as an app: what its window and the development server have in common"
 edition = "2021"
 publish = false

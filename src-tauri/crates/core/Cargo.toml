@@ -1,6 +1,6 @@
 [package]
 name = "cvstudio-core"
-version = "0.50.4"
+version = "0.51.0"
 description = "CV Studio's core: the router every request from the app goes through, and the Python worker behind it"
 edition = "2021"
 publish = false

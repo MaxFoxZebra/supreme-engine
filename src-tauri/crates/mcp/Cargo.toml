@@ -1,6 +1,6 @@
 [package]
 name = "cvstudio-mcp"
-version = "0.50.4"
+version = "0.51.0"
 description = "CV Studio for AI clients: the workspace's CVs, letters and applications as MCP tools"
 edition = "2021"
 publish = false
