@@ -301,10 +301,8 @@ impl Account {
     /// back, out of the way.
     pub fn sign_in(self: &Arc<Self>) -> Result<(), String> {
         self.change(|kept| {
-            if text(kept, "host").is_empty() {
-                let id = uuid::Uuid::new_v4().simple().to_string();
-                kept.insert("host".into(), json!(id));
-            }
+            let host = host_id(text(kept, "host"));
+            kept.insert("host".into(), json!(host));
         })?;
         let kept = self.load();
         // Only this machine can reach it, and only for this sign-in.
@@ -479,6 +477,14 @@ fn keep_tokens(kept: &mut Kept, tokens: &Value) {
     kept.insert("expires_at".into(), json!(now() + lasts));
 }
 
+/// What this machine is called to OpenAI, made once and kept: a random UUID,
+/// in the form it asks for. It refuses one that is not a URN, which is how
+/// the first versions of this kept it.
+fn host_id(kept: &str) -> String {
+    let id = uuid::Uuid::parse_str(kept).unwrap_or_else(|_| uuid::Uuid::new_v4());
+    id.urn().to_string()
+}
+
 /// The address of OpenAI's sign-in page, for this sign-in.
 fn page(kept: &Kept, asked: &Asked) -> Result<String, String> {
     let challenge = digest::digest(&digest::SHA256, asked.verifier.as_bytes());
@@ -532,4 +538,21 @@ fn verified(token: &str, keys: &Value, issuer: &str, client: &str, nonce: &str) 
     let good = claims["iss"] == issuer && ours && current && claims["nonce"] == nonce;
     let who = claims["sub"].as_str().filter(|s| !s.is_empty())?;
     good.then(|| who.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::host_id;
+
+    #[test]
+    fn a_machine_is_named_as_openai_asks() {
+        let new = host_id("");
+        assert!(new.starts_with("urn:uuid:") && new.len() == 45, "{new}");
+        assert_eq!(host_id(&new), new);
+        // Kept without the prefix by the first versions, and refused.
+        assert_eq!(
+            host_id("6f1c2d3e4b5a4c6d8e7f0a1b2c3d4e5f"),
+            "urn:uuid:6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
+        );
+    }
 }

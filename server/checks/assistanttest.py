@@ -18,6 +18,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import random
 import stat
 import sys
@@ -338,6 +339,10 @@ def chatgpt(app: App, panel: Panel, ai: OpenAI, page: Path) -> None:
     check("asking to use the plan, for a client of its own",
           q["client_id"] == "dynamic_agent_client" and q["agent_name_hint"] == "CV Studio"
           and "chatgpt.tokens.use.direct" in q["scope"].split() and q["resource"] == "https://api.openai.com/v1", q)
+    # OpenAI refuses the page over anything but a URN here.
+    host = q["ext_agent_host_id"]
+    check("naming this machine the way OpenAI asks for", bool(re.fullmatch(
+        r"urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", host)), host)
     check("to come back to this machine only", q["redirect_uri"].startswith("http://127.0.0.1:")
           and q["redirect_uri"].endswith("/auth/callback"), q["redirect_uri"])
     check("with what only it can finish", q["code_challenge_method"] == "S256" and q["state"] and q["nonce"])
@@ -369,6 +374,7 @@ def chatgpt(app: App, panel: Panel, ai: OpenAI, page: Path) -> None:
     q = start()
     check("the client it was given is used from then on",
           q["client_id"] == "oaiapp_1" and "agent_name_hint" not in q, q)
+    check("and this machine is still the same one", q["ext_agent_host_id"] == host, q)
     said = visit(q["redirect_uri"], code="the-code", state=q["state"])[1]
     st = settled()
     check("signed in", st["signed_in"] and not st["error"] and "signed in" in said, st)
