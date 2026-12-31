@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import copy
 import functools
+import shutil
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -423,14 +425,21 @@ def in_its_language(model):
 
 
 _installed = False
+_INSTALLING = threading.Lock()
 
 
 def install() -> None:
     """Teach RenderCV our themes and icons. Safe to call more than once."""
+    with _INSTALLING:
+        if not _installed:
+            _install()
+
+
+def _install() -> None:
     global _installed
-    if _installed:
-        return
     import jinja2
+    from rendercv.cli import app as cli
+    from rendercv.renderer import pdf_png
     from rendercv.renderer.templater import templater
     from rendercv.schema.models.design import design as design_mod
 
@@ -478,4 +487,28 @@ def install() -> None:
         return original_process(in_its_language(model), file_type)
 
     templater.process_model = process_model
+
+    # RenderCV's Typst package takes its icons from another one, which Typst
+    # downloads the first time a computer draws a page: without a connection
+    # there was no page. It comes with us instead.
+    original_packages = pdf_png.get_package_path
+
+    @functools.lru_cache(maxsize=1)
+    def get_package_path():
+        found = original_packages()
+        shutil.copytree(HERE / "packages", found / "preview", dirs_exist_ok=True)
+        return found
+
+    pdf_png.get_package_path = get_package_path
+
+    # Its command line asks PyPI once a day whether there is a newer one. Ours
+    # is the one we ship, and drawing a CV is nobody else's business.
+    cli.warn_if_new_version_is_available = lambda: None
     _installed = True
+
+
+def packages() -> Path:
+    """The Typst packages a page is drawn with, for who draws one directly."""
+    from rendercv.renderer import pdf_png
+    install()
+    return pdf_png.get_package_path()

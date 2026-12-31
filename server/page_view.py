@@ -339,8 +339,8 @@ def _typst_setup(p: Path, letter: bool, facts: dict) -> tuple[list, dict]:
         meta, _ = letters.parse(p.read_text(encoding="utf-8"))
         return letters._font_paths(letters_prep.fonts(p, letters_prep.letter_cv(meta, facts))), {}
     import cv_map
-    from rendercv.renderer.pdf_png import get_package_path
-    return cv_map._fonts(p.parent), {"package_path": get_package_path()}
+    import themes
+    return cv_map._fonts(p.parent), {"package_path": themes.packages()}
 
 
 # The page image the model gets with a render. Enough to see the layout (a

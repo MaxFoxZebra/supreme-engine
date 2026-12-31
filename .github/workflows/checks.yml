@@ -93,6 +93,10 @@ jobs:
       - name: The worker the app talks to over a pipe
         run: python checks/workertest.py
 
+      - name: Drawing a page offline, on a new computer
+        if: ${{ !cancelled() }}
+        run: python checks/offlinetest.py
+
       - name: MCP over stdio
         if: ${{ !cancelled() }}
         run: python checks/mcpclient.py
@@ -192,6 +196,9 @@ jobs:
 
       - name: The worker the app talks to over a pipe
         run: python checks/workertest.py
+
+      - name: Drawing a page offline, on a new computer
+        run: python checks/offlinetest.py
 
       - name: The connector and the skills
         run: python checks/connectortest.py

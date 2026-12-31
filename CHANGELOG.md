@@ -50,6 +50,12 @@ tag, so a release is never published with nothing said about it.
   `read_job`; `restore_version` is `write_cv`; and the three translation tools
   are `translate_cv`. Scripts that call the old names keep working until the
   next release.
+- Your first CV is drawn without a connection. Before, a computer that had
+  never drawn one had to download an icon package first, and could not without
+  it. CV Studio also no longer asks once a day whether RenderCV has a newer
+  version.
+- Undo in the Changes tab keeps you in that tab, however quickly you press it.
+- The Good match is easier to read, in the dark and when it is out of date.
 - A CV that names no theme renders, in the default one.
 - A smaller download.
 

@@ -170,7 +170,7 @@ def _inject(source: str) -> tuple[str, list[dict]]:
 def _positions(typ_path: Path, probed: str, font_dir: Path | None) -> list[dict]:
     """Compile the probed copy and ask Typst where every probe ended up."""
     import typst
-    from rendercv.renderer.pdf_png import get_package_path
+    import themes
 
     scratch = typ_path.parent / ".cvstudio-map.typ"
     try:
@@ -178,7 +178,7 @@ def _positions(typ_path: Path, probed: str, font_dir: Path | None) -> list[dict]
         raw = typst.query(
             input=scratch, selector=f"<{LABEL}>", field="value", format="json",
             root=typ_path.parent, font_paths=_fonts(font_dir),
-            package_path=get_package_path(),
+            package_path=themes.packages(),
         )
     finally:
         try:

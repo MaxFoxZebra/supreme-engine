@@ -339,6 +339,8 @@ jobs:
           # draws its pages through the same Python.
           EXE=""; [ "$RUNNER_OS" = "Windows" ] && EXE=".exe"
           export PYTHONUTF8=1
+          # Nobody there: a new computer without a connection has to draw too.
+          export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9
           python server/checks/mcpclient.py "src-tauri/server-dist/cvstudio-mcp$EXE" \
             --workspace "$RUNNER_TEMP/ws" --client claude
 
