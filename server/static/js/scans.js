@@ -36,7 +36,7 @@ async function loadJobs(quiet){
 }
 
 /* The sidebar is the filter. Statuses come from the store rather than a list
-   written here, so a status added to jobs.py shows up without a UI change. */
+   written here, so a status added to tracker/lifecycle.rs shows up without a UI change. */
 function statusCounts(){
   const c={};
   S.jobs.forEach(j=>{ c[j.status]=(c[j.status]||0)+1 });
@@ -249,7 +249,7 @@ function scanCard(r,depth){
     (chips.length?'<div class="sc-chips">'+chips.join("")+'</div>':'')+
     (r.why?'<div class="sc-why"><small>'+esc(t("Why it fits"))+'</small><p>'+esc(r.why)+'</p></div>':'')+
     (hasMatch(r)&&r.match.summary?'<div class="sc-fact"><small>'+esc(t(matchBand(r.match.score)[3])+" · "+t("{n} out of 10",{n:matchNum(r.match.score)}))+
-      '</small><p>'+esc(r.match.summary)+'</p></div>':'')+
+      '</small><p data-noi18n>'+esc(r.match.summary)+'</p></div>':'')+
     (r.notes?'<div class="sc-fact"><small>'+esc(t("Notes"))+'</small><p>'+esc(r.notes)+'</p></div>':'')+
     facts.join("")+
     '<footer class="sc-foot">'+(r.link?'<a class="sc-link" href="'+esc(r.link)+'" target="_blank" rel="noopener"'+
@@ -465,7 +465,8 @@ function fillScans(){
   else if(!st.file_exists) bits.push(t("No spreadsheet yet: the first search makes one, or create it now."));
   else bits.push(t("{file}, {n} jobs in all.",{file:st.file,n:st.rows}));
   if((st.files||[]).length>1) bits.push(t("Read from {n} files.",{n:st.files.length}));
-  if(st.pending) bits.push(t("Some changes wait to be written: the spreadsheet is open in another program."));
+  // A sheet that cannot be read says so itself, below.
+  if(st.pending&&!(st.problems||[]).some(p=>p.startsWith(st.file+":"))) bits.push(t("Some changes wait to be written: the spreadsheet is open in another program."));
   (st.problems||[]).forEach(p=>bits.push(tx(p)));
   $("#s-scan-say").textContent=bits.join(" ");
   const cr=$("#s-scan-create");

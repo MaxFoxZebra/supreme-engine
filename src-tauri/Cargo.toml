@@ -18,6 +18,7 @@ tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+cvstudio-app = { path = "crates/app" }
 cvstudio-core = { path = "crates/core" }
 
 [profile.release]
@@ -33,4 +34,4 @@ panic = "abort"
 # run anywhere; it stays under src-tauri so the build's target folder is where
 # the release workflow looks.
 [workspace]
-members = ["crates/core"]
+members = ["crates/app", "crates/core", "crates/mcp"]

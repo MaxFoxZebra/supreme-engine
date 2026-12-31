@@ -3,37 +3,21 @@
     python checks/scanstest.py
 
 The spreadsheet first (a sheet written by someone else, the one CV Studio
-writes, a file open in Excel); then a yes and a no in the process, the way the
-app's cards reach them; then through the MCP server as a client, the way a
-morning search hands its jobs over.
+writes, odd files); then a yes and a no in the app; then through the MCP
+server as a client, the way a morning search hands its jobs over.
 """
 
 from __future__ import annotations
 
 import csv
-import os
-import re
-import sys
-import tempfile
-from pathlib import Path
+import io
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
-HERE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE / "checks"))
-os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp()
-os.environ["LOCALAPPDATA"] = os.environ["XDG_DATA_HOME"]
+from app import App, Checks, Mcp
 
-import scans  # noqa: E402
-import studio  # noqa: E402
-
-fails = 0
-
-
-def check(name: str, ok: bool, detail: str = "") -> None:
-    global fails
-    print(f"  {'ok  ' if ok else 'FAIL'}  {name}{'  -> ' + str(detail) if detail else ''}")
-    fails += not ok
-
+check = Checks("scan")
+OWN = "Job scans.xlsx"
 
 # The columns a scheduled search writes to a Google Sheet, exported as CSV.
 SHEET = [
@@ -50,175 +34,202 @@ SHEET = [
 ]
 
 
-def the_spreadsheet() -> None:
+class Scans:
+    """A folder of sheets, as the app shows it."""
+
+    def __init__(self, app: App, name: str):
+        self.app, self.folder = app, app.ws / name
+        self.folder.mkdir()
+        app.post("/api/prefs", {"set": {"scan_folder": name}})
+
+    def state(self) -> dict:
+        return self.app.get("/api/scans")
+
+    def new(self) -> dict:
+        return {r["company"]: r for r in self.state()["new"]}
+
+    def record(self, *jobs: dict, **more) -> dict:
+        return self.app.post("/api/scans/record", {"jobs": list(jobs), **more})
+
+    def skip(self, *keys: str) -> None:
+        self.app.post("/api/scans/decide", {"keys": list(keys), "status": "Skipped"})
+
+    def sheet(self, name: str = OWN) -> str:
+        """Everything written in a spreadsheet, as one text."""
+        with zipfile.ZipFile(self.folder / name) as z:
+            return "".join(z.read(n).decode("utf-8") for n in z.namelist() if n.endswith(".xml"))
+
+
+def the_spreadsheet(app: App) -> None:
     print("A sheet someone else wrote")
-    folder = Path(tempfile.mkdtemp()) / "claude crons"
-    folder.mkdir()
-    with open(folder / "scans.csv", "w", newline="", encoding="utf-8") as fh:
-        csv.writer(fh).writerows(SHEET)
-    st = scans.state(folder, [])
-    new = {r["company"]: r for r in st["new"]}
+    s = Scans(app, "claude crons")
+    check("the scans folder can be any folder of the workspace but CV Studio's own",
+          s.state()["choices"] == ["claude crons"], s.state()["choices"])
+    out = io.StringIO()
+    csv.writer(out).writerows(SHEET)
+    (s.folder / "scans.csv").write_text(out.getvalue(), encoding="utf-8", newline="")
+    st, new = s.state(), s.new()
     check("its columns are read by name", set(new) == {"Dailymotion", "Scaleway"}, list(new))
-    check("the scan is the scan, and the sector a column of its own",
-          new["Scaleway"]["scan"] == "Media, AI & cloud" and new["Scaleway"]["details"].get("Sector") == "Cloud & data",
-          new["Scaleway"])
+    check("the scan is the scan, and the sector a column of its own", new["Scaleway"]["scan"] == "Media, AI & cloud"
+          and new["Scaleway"]["details"].get("Sector") == "Cloud & data", new["Scaleway"])
     check("a status in words is understood", st["counts"] == {"new": 2, "added": 1, "skipped": 1}, st["counts"])
-    check("a top pick comes first in its day", st["new"][0]["company"] == "Scaleway", [r["company"] for r in st["new"]])
-    check("a link is the same job without its tracking",
-          scans.key_of({"link": "https://www.welcometothejungle.com/x/dm/?utm_source=other#top"})
-          == new["Dailymotion"]["key"])
+    check("a top pick comes first in its day", list(new)[0] == "Scaleway", list(new))
 
     print("The one CV Studio writes")
-    before = scans.stamp(folder)
-    r = scans.record(folder, [
+    app.post("/api/jobs", {"company": "Acme", "title": "Platform Engineer"})
+    before = app.get("/api/pulse")
+    r = s.record(
         {"company": "Dust", "title": "Solutions Engineer", "url": "https://jobs.ashbyhq.com/dust/9", "why": "Agents",
          "details": {"Top pick": True, "Sector": "AI labs", "Location": "ignored"}},
         {"company": "Scaleway", "role": "AI Solutions Architect", "link": "https://jobs.lever.co/scaleway/1/"},
         {"company": "Acme", "role": "Platform Engineer", "link": "https://acme.example/jobs/2"},
-    ], [{"company": "Acme", "title": "Platform Engineer", "url": ""}], scan="Media, AI & cloud")
+        scan="Media, AI & cloud")
     check("a job already there is left out, one already applied to is not offered",
           (r["added"], r["already"], r["tracked"]) == (1, 1, 1), r)
-    check("it is a real spreadsheet", (folder / scans.FILE_NAME).is_file()
-          and scans.read_file(folder / scans.FILE_NAME)[0]["company"])
-    dust = next(x for x in scans.read_file(folder / scans.FILE_NAME) if x["company"] == "Dust")
-    check("with what the search said beyond the columns", dust["extra"] == {"Top pick": "Yes", "Sector": "AI labs"},
-          dust["extra"])
-    check("the app can tell it changed", scans.stamp(folder) != before)
-    keys = {x["company"]: x["key"] for x in scans.state(folder, [])["new"]}
-    scans.set_status(folder, [keys["Dailymotion"]], scans.SKIPPED, [])
-    again = scans.record(folder, [{"company": "Dailymotion", "role": "Solutions Engineer",
-                                   "link": "https://www.welcometothejungle.com/x/dm"}], [])
-    check("a job passed on is not offered again", again["added"] == 0
-          and "Dailymotion" not in [x["company"] for x in scans.state(folder, [])["new"]], again)
+    check("it is a real spreadsheet", (s.folder / OWN).is_file() and "Dust" in s.sheet(), list(s.folder.iterdir()))
+    details = s.new()["Dust"]["details"]
+    check("with what the search said beyond the columns", details == {"Top pick": "Yes", "Sector": "AI labs"}, details)
+    check("the app can tell it changed", app.get("/api/pulse") != before)
+    s.skip(new["Dailymotion"]["key"])
+    again = s.record({"company": "Dailymotion", "role": "Solutions Engineer",
+                      "link": "https://www.welcometothejungle.com/x/dm/?utm_source=other#top"})
+    check("a job passed on is not offered again, whatever tracks its link",
+          again["added"] == 0 and "Dailymotion" not in s.new(), again)
     check("and the sheet it came from is not rewritten",
-          (folder / "scans.csv").read_text(encoding="utf-8").count("To review") == 2)
-
-    print("Open in Excel")
-    real = scans.write_xlsx
-
-    def locked(*a, **k):
-        raise PermissionError("in use")
-    scans.write_xlsx = locked
-    try:
-        r = scans.record(folder, [{"company": "Qonto", "role": "Solutions Engineer",
-                                   "link": "https://qonto.example/1"}], [])
-        check("a job waits beside the file", not r["written"] and (folder / scans.PENDING).is_file(), r)
-        check("and is shown already", "Qonto" in [x["company"] for x in scans.state(folder, [])["new"]])
-    finally:
-        scans.write_xlsx = real
-    scans.set_status(folder, [keys["Scaleway"]], scans.SKIPPED, [])
-    check("and is written with the next change", not (folder / scans.PENDING).exists()
-          and any(x["company"] == "Qonto" for x in scans.read_file(folder / scans.FILE_NAME)))
+          (s.folder / "scans.csv").read_text(encoding="utf-8").count("To review") == 2)
 
     print("An empty file made for it")
-    other = Path(tempfile.mkdtemp())
-    (other / "jobs.xlsx").write_bytes(b"")
-    check("is the one it writes", scans.own_file(other).name == "jobs.xlsx")
-    scans.record(other, [{"company": "Acme", "role": "SRE", "link": "https://acme.example/sre"}], [])
-    check("and becomes the spreadsheet", scans.read_file(other / "jobs.xlsx")[0]["company"] == "Acme")
+    s = Scans(app, "made for it")
+    (s.folder / "jobs.xlsx").write_bytes(b"")
+    check("is the one it writes", s.state()["file"] == "jobs.xlsx", s.state()["file"])
+    s.record({"company": "Umbrella", "role": "SRE", "link": "https://umbrella.example/sre"})
+    check("and becomes the spreadsheet", "Umbrella" in s.sheet("jobs.xlsx"))
 
 
-def yes_and_no() -> None:
+def odd_files(app: App) -> None:
+    print("Odd files")
+
+    def read(name: str, *files: tuple[str, bytes]) -> dict:
+        s = Scans(app, name)
+        for f, data in files:
+            (s.folder / f).write_bytes(data)
+        return s.state()
+
+    st = read("odd 1", ("a.csv", b"Acme,SRE,https://x.example/1\nBeta,Dev,https://x.example/2\n"))
+    check("a sheet with no header offers each link", st["counts"]["new"] == 2, st["counts"])
+    st = read("odd 2", ("a.csv", b"Company,Role,Link\nAcme,SRE,http://[x\nBeta,Dev,https://x.example/2\n"))
+    keys = [r["key"] for r in st["new"]]
+    check("a link that is no address is only text", keys == ["job:acme|sre", "https://x.example/2"], keys)
+    st = read("odd 3", ("a.csv", "Entreprise;Poste\rSoci\xe9t\xe9;SRE, Lyon\r".encode("cp1252") + b"\x81;Dev"))
+    got = [(r["company"], r["role"]) for r in st["new"]]
+    check("an old Mac's line ends, an old Windows' letters, semicolons",
+          got == [("Soci\xe9t\xe9", "SRE, Lyon"), ("\ufffd", "Dev")], got)
+    st = read("odd 4", ("good.csv", b"Company,Role\nAcme,SRE\n"),
+              ("huge.csv", b"Company,Role\n" + b"x" * 200_000 + b",Dev\n"), ("bad.xlsx", b"PK no"))
+    check("one that cannot be read does not hide the others",
+          [r["company"] for r in st["new"]] == ["Acme"] and len(st["problems"]) == 2, st["problems"])
+
+    print("The sheet is never lost")
+    s = Scans(app, "never lost")
+    s.record(*({"company": f"C{n}", "role": "Dev\uffff"} for n in range(12)))
+    keys = [r["key"] for r in s.state()["new"]]
+    check("a character no sheet can hold is left out", len(keys) == 12, s.state()["problems"])
+    with ThreadPoolExecutor(10) as pool:
+        list(pool.map(s.skip, keys[:10]))
+    check("ten decisions at once are all kept", s.state()["counts"]["skipped"] == 10, s.state()["counts"])
+    sheet = s.folder / OWN
+    whole = sheet.read_bytes()
+    sheet.write_bytes(whole[:500])
+    r = s.record({"company": "Late", "role": "Dev"})
+    check("a damaged sheet is not written over", not r["written"] and sheet.read_bytes() == whole[:500], r)
+    check("  and what waits is shown", list(s.new()) == ["Late"] and s.state()["pending"])
+    sheet.write_bytes(whole)
+    s.skip(keys[10])
+    st = s.state()
+    check("  and is written once it is back", st["counts"] == {"new": 2, "added": 0, "skipped": 11}
+          and not st["pending"] and "Late" in s.sheet(), st["counts"])
+
+
+def yes_and_no(app: App) -> None:
     print("Yes and no, in the app")
-    ws = Path(tempfile.mkdtemp()) / "CV Studio"
-    studio.WORKSPACE = ws
-    studio.bootstrap(ws)
-    (ws / "claude crons").mkdir()
-    check("the scans folder can be any folder of the workspace but CV Studio's own",
-          studio.scan_folder_choices() == ["claude crons"], studio.scan_folder_choices())
-    studio.save_prefs({"scan_folder": "claude crons"})
-    check("and is the one chosen", studio.scan_folder() == ws / "claude crons")
-    studio.scan_record([
-        {"company": "Acme", "role": "Solutions Engineer", "link": "http://127.0.0.1:9/acme",
-         "why": "The integrations work", "notes": "Seen twice"},
-        {"company": "Globex", "role": "TAM", "link": "http://127.0.0.1:9/globex"},
-    ], scan="Morning search")
-    st = studio.scans_state()
-    k = {r["company"]: r["key"] for r in st["new"]}
-    r = studio.scan_add(k["Acme"])
+    s = Scans(app, "yes and no")
+    s.record({"company": "Initech", "role": "Solutions Engineer", "link": "http://127.0.0.1:9/initech",
+              "why": "The integrations work", "notes": "Seen twice"},
+             {"company": "Globex", "role": "TAM", "link": "http://127.0.0.1:9/globex"}, scan="Morning search")
+    k = {c: r["key"] for c, r in s.new().items()}
+    count = len(app.jobs())
+    r = app.post("/api/scans/add", {"key": k["Initech"]})
     job = r["job"]
-    check("a yes is an application", job["company"] == "Acme" and job["title"] == "Solutions Engineer"
-          and job["url"] == "http://127.0.0.1:9/acme", job)
+    check("a yes is an application", job["company"] == "Initech" and job["title"] == "Solutions Engineer"
+          and job["url"] == "http://127.0.0.1:9/initech", job)
     check("with the search's reason in its notes, and the search as its source",
           "The integrations work" in (job.get("notes") or "") and job.get("source") == "Morning search", job)
     check("and says when its posting could not be read", r["posting"] == "unread", r["posting"])
-    st = studio.scans_state()
-    check("it is not waiting any more", [x["company"] for x in st["new"]] == ["Globex"]
-          and st["counts"]["added"] == 1, st["counts"])
-    again = studio.scan_add(k["Acme"])
-    check("a second yes adds nothing", again["already"] and len(studio._all_jobs()) == 1, again)
-    studio.scan_undo(k["Acme"], job["id"])
+    check("it is not waiting any more", list(s.new()) == ["Globex"] and s.state()["counts"]["added"] == 1)
+    again = app.post("/api/scans/add", {"key": k["Initech"]})
+    check("a second yes adds nothing", again["already"] and len(app.jobs()) == count + 1, again)
+    app.post("/api/scans/undo", {"key": k["Initech"], "job_id": job["id"]})
+    trash = app.get("/api/jobs/trash")["trash"]
     check("taking it back moves the application to the trash",
-          not studio._all_jobs() and any(t["id"] == job["id"] for t in studio.jobstore.list_trash(ws)))
-    check("and the job is waiting again", "Acme" in [x["company"] for x in studio.scans_state()["new"]])
-    studio.scan_decide([k["Globex"]], "Skipped")
-    check("a no is remembered", studio.scans_state()["counts"]["skipped"] == 1)
-    studio.scan_undo(k["Globex"])
-    check("and can be taken back", "Globex" in [x["company"] for x in studio.scans_state()["new"]])
-    try:
-        studio.scan_add("https://nowhere.example/x")
-        check("a job not in the folder is refused", False)
-    except ValueError:
-        check("a job not in the folder is refused", True)
-    try:
-        studio.scan_decide([k["Globex"]], "Maybe")
-        check("a status that is not one is refused", False)
-    except ValueError:
-        check("a status that is not one is refused", True)
+          len(app.jobs()) == count and any(t["id"] == job["id"] for t in trash))
+    check("and the job is waiting again", "Initech" in s.new())
+    s.skip(k["Globex"])
+    check("a no is remembered", s.state()["counts"]["skipped"] == 1)
+    app.post("/api/scans/undo", {"key": k["Globex"]})
+    check("and can be taken back", "Globex" in s.new())
+    check("a job not in the folder is refused", app.refused("/api/scans/add", {"key": "https://nowhere.example/x"}))
+    check("a status that is not one is refused",
+          app.refused("/api/scans/decide", {"keys": [k["Globex"]], "status": "Maybe"}))
 
 
-def through_mcp() -> None:
-    from mcpclient import Client
+def an_ai_client(app: App, ai: Mcp) -> None:
     print("Through an AI client")
-    ws = Path(tempfile.mkdtemp()) / "ws"
-    c = Client(os.environ.get("PYTHON") or sys.executable,
-               [str(HERE / "server_main.py"), "--mcp", "--workspace", str(ws), "--client", "claude"])
-    try:
-        c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                              "clientInfo": {"name": "claude-ai", "version": "1"}})
-        c.send("notifications/initialized", {}, notify=True)
-        tools = {t["name"]: t for t in c.send("tools/list", {})["result"]["tools"]}
-        check("the scan tools are listed", {"job_scans", "record_job_scan"} <= set(tools))
-        check("job_scans only reads", (tools["job_scans"].get("annotations") or {}).get("readOnlyHint") is True)
-        call = lambda name, args: c.send("tools/call", {"name": name, "arguments": args})["result"]
-        jobs = [{"company": "Scaleway", "role": "AI Solutions Architect", "link": "https://jobs.lever.co/scaleway/1",
-                 "why": "Cloud", "details": {"Top pick": True}},
-                {"company": "Datadog", "role": "Sales Engineer", "link": "https://careers.datadoghq.com/1"}]
-        r = call("record_job_scan", {"jobs": jobs, "scan": "Media, AI & cloud"})
-        text = r["content"][0]["text"]
-        check("a search hands its jobs over", not r.get("isError") and text.startswith("2 new job"), text)
-        r = call("record_job_scan", {"jobs": jobs, "scan": "Media, AI & cloud"})
-        check("and handing them over again is harmless", r["content"][0]["text"].startswith("0 new job"),
-              r["content"][0]["text"])
-        listing = call("job_scans", {})["content"][0]["text"]
-        check("what is waiting can be read", "Waiting: 2" in listing and "Scaleway" in listing, listing)
-        check("nothing became an application", not list((ws / "tracker").glob("*.yaml")))
-        # The user's yes or no, told to Claude rather than swiped in the app.
-        call("record_job_scan", {"jobs": [{"company": "Qonto", "role": "Solutions Engineer", "why": "Fintech"}]})
-        listing = call("job_scans", {})["content"][0]["text"]
-        key = lambda company: next((m.group(1) for line in listing.splitlines() if company in line
-                                    for m in [re.search(r"\(key ([^)]+)\)$", line)] if m), None)
-        check("each waiting job is listed with the key to decide it by",
-              all(key(n) for n in ("Scaleway", "Datadog", "Qonto")), listing)
-        r = call("decide_job_scan", {"key": key("Datadog"), "decision": "no"})
-        check("a no passes on it", not r.get("isError") and "Waiting: 2" in call("job_scans", {})["content"][0]["text"],
-              r["content"][0]["text"])
-        r = call("decide_job_scan", {"key": key("Qonto"), "decision": "yes"})
-        made = list((ws / "tracker").glob("*.yaml"))
-        check("a yes makes it an application, and says what comes next",
-              not r.get("isError") and len(made) == 1 and "tailored" in r["content"][0]["text"], r["content"][0]["text"])
-        r = call("decide_job_scan", {"key": key("Scaleway"), "decision": "maybe"})
-        check("and nothing but yes or no is taken", bool(r.get("isError")))
-        r = call("record_job_scan", {"jobs": []})
-        check("no jobs is an error", bool(r.get("isError")), r)
-    finally:
-        c.close()
+    Scans(app, "from the client")
+    tools = ai.tools()
+    check("the scan tools are listed", {"decide_job_scan", "record_job_scan"} <= set(tools))
+    check("list_jobs only reads", (tools["list_jobs"].get("annotations") or {}).get("readOnlyHint") is True)
+    hand = lambda *jobs, **more: ai.text("record_job_scan", jobs=list(jobs), **more)
+    jobs = [{"company": "Scaleway", "role": "AI Solutions Architect", "link": "https://jobs.lever.co/scaleway/1",
+             "why": "Cloud", "details": {"Top pick": True}},
+            {"company": "Datadog", "role": "Sales Engineer", "link": "https://careers.datadoghq.com/1"}]
+    count = len(app.jobs())
+    said = hand(*jobs, scan="Media, AI & cloud")
+    check("a search hands its jobs over", said.startswith("2 new job"), said)
+    said = hand(*jobs, scan="Media, AI & cloud")
+    check("and handing them over again is harmless", said.startswith("0 new job"), said)
+    waiting = lambda **more: ai.call("list_jobs", status="found", **more)["structuredContent"]["result"]
+    listing = waiting()
+    check("what is waiting can be read", [j["company"] for j in listing].count("Scaleway") == 1
+          and len(listing) == 2, listing)
+    check("and one of them found", [j["company"] for j in waiting(query="datadog")] == ["Datadog"])
+    check("none of them among the applications", all("key" not in j for j in
+          ai.call("list_jobs")["structuredContent"]["result"]))
+    check("nothing became an application", len(app.jobs()) == count)
+    # The user's yes or no, told to Claude rather than swiped in the app.
+    hand({"company": "Qonto", "role": "Solutions Engineer", "why": "Fintech"})
+    listing = waiting()
+    key = lambda company: next((j["key"] for j in listing if j["company"] == company), None)
+    check("each waiting job is listed with the key to decide it by",
+          all(key(n) for n in ("Scaleway", "Datadog", "Qonto")), listing)
+    r = ai.call("decide_job_scan", key=key("Datadog"), decision="no")
+    check("a no passes on it", not r.get("isError") and len(waiting()) == 2, r)
+    said = ai.text("decide_job_scan", key=key("Qonto"), decision="yes")
+    check("a yes makes it an application, and says what comes next",
+          len(app.jobs()) == count + 1 and "tailored" in said, said)
+    check("and nothing but yes or no is taken",
+          ai.call("decide_job_scan", key=key("Scaleway"), decision="maybe").get("isError"))
+    check("no jobs is an error", ai.call("record_job_scan", jobs=[]).get("isError"))
+
+
+def main() -> int:
+    with App() as app:
+        the_spreadsheet(app)
+        odd_files(app)
+        yes_and_no(app)
+        with app.mcp() as ai:
+            an_ai_client(app, ai)
+    return check.done()
 
 
 if __name__ == "__main__":
-    the_spreadsheet()
-    yes_and_no()
-    through_mcp()
-    print()
-    print("every scan check passes" if not fails else f"{fails} scan check(s) failed")
-    sys.exit(1 if fails else 0)
+    raise SystemExit(main())

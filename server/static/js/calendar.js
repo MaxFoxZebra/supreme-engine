@@ -8,7 +8,7 @@
    ========================================================================= */
 S.calView="overview"; S.calAnchor=null; S.calTick=null; S.calPop=null;
 /* Over, and still in play. Not written out here: the lifecycle is one table
-   on the server (jobs.py, LIFECYCLE) and loadJobs fills these from it, so
+   on the server (tracker/lifecycle.rs) and loadJobs fills these from it, so
    they are empty only while there are no applications to ask about. */
 const DEAD_ST=new Set(), LIVE_ST=new Set();
 const refill=(set,list)=>{ set.clear(); (list||[]).forEach(x=>set.add(x)) };

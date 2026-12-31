@@ -12,11 +12,11 @@ matched. Your job is to replace it with the prep a good coach would write.
 
 ## The loop
 
-1. **`find_job`**, then **`get_interview_prep`**. It gives the round coming
+1. **`find_job`**, then **`read_job`** with `prep=True`. It gives the round coming
    up (its kind, when, and who it is with) and what is there now. `local:
    true` means the app made it; keep any question that has notes: the user
    wrote them.
-2. **Read what they will be asked from.** `read_job` for the posting and the
+2. **Read what they will be asked from.** The same answer has the posting and the
    people. `read_cv` on the application's `cv_path`: that is the CV the
    company has, not the base CV. If you can browse, read the company's own
    site and recent news, briefly.

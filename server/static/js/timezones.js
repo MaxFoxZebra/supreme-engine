@@ -242,8 +242,8 @@ const STATUS_TONE={
 };
 const statusTone=st=>STATUS_TONE[st]||"draft";
 /* How well the base CV matches the posting, as the AI client scored it, out
-   of 10. Four bands with their own colour, so a strong one is seen from
-   across the room; the bands start where the server's do (jobs.py). */
+   of 10. Five bands with their own colour, so a strong one is seen from
+   across the room. */
 const MATCH_BANDS=[["top",9,"Top","Top match"],["strong",7,"Strong","Strong match"],
   ["good",5,"Good","Good match"],["fair",3,"Fair","Fair match"],["weak",0,"Weak","Weak match"]];
 const MATCH_CRIT={requirements:"Requirements",experience:"Experience",skills:"Skills",domain:"Domain",practical:"Practicalities"};

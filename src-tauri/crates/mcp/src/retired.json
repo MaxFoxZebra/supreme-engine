@@ -1,0 +1,353 @@
+[
+ {
+  "name": "job_scans",
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Jobs your searches found"
+  },
+  "inputSchema": {
+   "properties": {
+    "limit": {
+     "default": 50,
+     "title": "Limit",
+     "type": "integer"
+    }
+   },
+   "type": "object",
+   "title": "job_scansArguments"
+  }
+ },
+ {
+  "name": "set_company_logo",
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": true,
+   "readOnlyHint": false,
+   "title": "Set a company's logo"
+  },
+  "inputSchema": {
+   "properties": {
+    "company": {
+     "title": "Company",
+     "type": "string"
+    },
+    "website": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Website"
+    },
+    "image_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Image Path"
+    }
+   },
+   "required": [
+    "company"
+   ],
+   "type": "object",
+   "title": "set_company_logoArguments"
+  }
+ },
+ {
+  "name": "job_alerts",
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "What needs attention"
+  },
+  "inputSchema": {
+   "properties": {},
+   "type": "object",
+   "title": "job_alertsArguments"
+  }
+ },
+ {
+  "name": "calendar",
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Interviews and follow-ups"
+  },
+  "inputSchema": {
+   "properties": {
+    "days_ahead": {
+     "default": 14,
+     "title": "Days Ahead",
+     "type": "integer"
+    },
+    "ics": {
+     "default": false,
+     "title": "Ics",
+     "type": "boolean"
+    }
+   },
+   "type": "object",
+   "title": "calendarArguments"
+  }
+ },
+ {
+  "name": "save_person",
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Save a contact"
+  },
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "title": "Job Id",
+     "type": "string"
+    },
+    "name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Name"
+    },
+    "email": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Email"
+    },
+    "role": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Role"
+    },
+    "link": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Link"
+    }
+   },
+   "required": [
+    "job_id"
+   ],
+   "type": "object",
+   "title": "save_personArguments"
+  }
+ },
+ {
+  "name": "get_interview_prep",
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Read interview prep"
+  },
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "title": "Job Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "job_id"
+   ],
+   "type": "object",
+   "title": "get_interview_prepArguments"
+  }
+ },
+ {
+  "name": "list_cvs",
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "List CVs and letters"
+  },
+  "inputSchema": {
+   "properties": {},
+   "type": "object",
+   "title": "list_cvsArguments"
+  }
+ },
+ {
+  "name": "restore_version",
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Restore an earlier version"
+  },
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "title": "Path",
+     "type": "string"
+    },
+    "version_id": {
+     "title": "Version Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "path",
+    "version_id"
+   ],
+   "type": "object",
+   "title": "restore_versionArguments"
+  }
+ },
+ {
+  "name": "create_letter",
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Start a cover letter"
+  },
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "title": "Job Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "job_id"
+   ],
+   "type": "object",
+   "title": "create_letterArguments"
+  }
+ },
+ {
+  "name": "add_language",
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Translate a CV"
+  },
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "title": "Path",
+     "type": "string"
+    },
+    "language": {
+     "title": "Language",
+     "type": "string"
+    }
+   },
+   "required": [
+    "path",
+    "language"
+   ],
+   "type": "object",
+   "title": "add_languageArguments"
+  }
+ },
+ {
+  "name": "translation_status",
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "What a translation is missing"
+  },
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "title": "Path",
+     "type": "string"
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object",
+   "title": "translation_statusArguments"
+  }
+ },
+ {
+  "name": "mark_translation_current",
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Mark a translation up to date"
+  },
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "title": "Path",
+     "type": "string"
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object",
+   "title": "mark_translation_currentArguments"
+  }
+ },
+ {
+  "name": "design_options",
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Themes, fonts and page sizes"
+  },
+  "inputSchema": {
+   "properties": {},
+   "type": "object",
+   "title": "design_optionsArguments"
+  }
+ }
+]

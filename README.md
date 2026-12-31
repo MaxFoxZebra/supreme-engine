@@ -243,9 +243,8 @@ an application passes it the site. It
 cannot delete an application, rename one, or overwrite your notes, because no
 tool takes those arguments.
 
-See [MCP.md](MCP.md) for the config and the full tool list. It is the same
-bundled binary run with `--mcp`, so nothing extra to install. On Windows it
-runs from a copy of its own, so updating CV Studio never cuts off a
+See [MCP.md](MCP.md) for the config and the full tool list. It comes with the
+app, so there is nothing extra to install. On Windows it runs from a copy of its own, so updating CV Studio never cuts off a
 conversation in Claude.
 
 **Only Claude Desktop, no app?** Each release also has a Claude Desktop
@@ -285,21 +284,23 @@ is neutral, so what it marks is never in doubt.
 
 ## Building from source
 
-See [BUILD.md](BUILD.md). In short: `pip install "rendercv[full]==2.8" pyinstaller`,
-run PyInstaller to produce the server, copy it to `src-tauri/server-dist`, then
+See [BUILD.md](BUILD.md). In short: freeze the Python with PyInstaller, build
+`cvstudio-mcp` with cargo, put both in `src-tauri/server-dist`, then
 `npx @tauri-apps/cli build`. The GitHub Actions workflow in `.github/workflows`
 does all of this for Windows, Apple Silicon and Intel Macs.
 
 ## Architecture
 
-A Tauri v2 shell (Rust, ~4 MB, uses the OS webview rather than bundling Chromium)
-supervises a PyInstaller-frozen Python server that drives RenderCV. That split
-exists because rendering is genuinely Python work, while shipping Electron or an
-embedded interpreter in the UI layer would have cost 100 MB+ for no benefit.
+The app is Rust (Tauri v2), and uses the system's webview rather than bundling
+Chromium. Its core keeps the applications, the history, the job scans, the
+backups and every change to a file, and answers the interface inside the app:
+no web server, no port. The MCP server AI clients start is built from the same
+core, so the app and the chat follow the same rules.
 
-The Rust side deliberately does no YAML parsing: round-tripping through ruamel
-preserves the comments in your files, which a Rust YAML crate would silently
-discard.
+Drawing a page is Python's work: RenderCV, frozen with PyInstaller, which the
+core speaks to over a pipe. Editing a CV's YAML is too, since round-tripping
+through ruamel preserves the comments in your files, which a Rust YAML crate
+would silently discard.
 
 ## Licence
 

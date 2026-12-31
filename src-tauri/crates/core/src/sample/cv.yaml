@@ -1,0 +1,85 @@
+cv:
+  name: Alex Moreau
+  headline: Senior Platform Engineer
+  location: Lyon, France
+  email: alex.moreau@example.com
+  phone: +33 6 12 34 56 78
+  website: https://alexmoreau.example.com
+  social_networks:
+    - network: LinkedIn
+      username: alex-moreau-example
+    - network: GitHub
+      username: alexmoreau-example
+  sections:
+    summary:
+      - Platform engineer with nine years of building the infrastructure product
+        teams ship on. I like boring deploys, fast feedback loops and on-call
+        rotations nobody dreads.
+    experience:
+      - company: Northwind Logistics
+        position: Senior Platform Engineer
+        location: Lyon, France
+        start_date: 2022-03
+        end_date: present
+        highlights:
+          - Moved 140 services from hand-run VMs to Kubernetes with no customer-facing
+            downtime, and cut the monthly cloud bill by 31%.
+          - Built the internal deploy pipeline used by 60 engineers; median time from
+            merge to production went from 3 hours to 11 minutes.
+          - Led the incident review practice; pages per on-call week fell from 14 to 3.
+      - company: Fabrikam Payments
+        position: Backend Engineer
+        location: Paris, France
+        start_date: 2019-01
+        end_date: 2022-02
+        highlights:
+          - Owned the ledger service processing 2 million transactions a day, in Go
+            and PostgreSQL.
+          - Designed the idempotency layer that ended double charges after retries.
+      - company: Contoso Games
+        position: Software Engineer
+        location: Montpellier, France
+        start_date: 2016-09
+        end_date: 2018-12
+        highlights:
+          - Wrote the matchmaking service for a live game with 400,000 daily players.
+    education:
+      - institution: INSA Lyon
+        area: Computer Science
+        degree: MSc
+        start_date: 2011-09
+        end_date: 2016-06
+    skills:
+      - label: Infrastructure
+        details: Kubernetes, Terraform, AWS, GCP, Prometheus, Grafana
+      - label: Languages
+        details: Go, Python, TypeScript, SQL
+      - label: Practices
+        details: Incident response, SLOs, CI/CD, capacity planning
+    languages:
+      - label: French
+        details: native
+      - label: English
+        details: fluent (C1)
+design:
+  theme: engineeringclassic
+  # Set for applicant tracking systems: contact details as plain text rather
+  # than icon glyphs, the full profile links, the phone with its country
+  # code, and ragged-right text, which never breaks a word at a line end and
+  # leaves no wide gaps between words. Design turns any back.
+  header:
+    connections:
+      show_icons: false
+      display_urls_instead_of_usernames: true
+      phone_number_format: international
+  # The dates stand on their own; "4 years 7 months" under each one is
+  # arithmetic the reader does not need, and an ATS reads it as text.
+  sections:
+    show_time_spans_in: []
+  typography:
+    alignment: left
+    font_family:
+      body: Source Sans 3
+      name: Source Sans 3
+  page:
+    size: a4

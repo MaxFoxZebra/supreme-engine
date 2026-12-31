@@ -23,10 +23,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pypdf  # noqa: E402
 from ruamel.yaml import YAML  # noqa: E402
 
-import sample  # noqa: E402
-import studio  # noqa: E402
 import themes  # noqa: E402
 from cv_render import render_file  # noqa: E402
+from studio_core import documents  # noqa: E402
+
+# The sample data's CV.
+SAMPLE = Path(__file__).resolve().parents[2] / "src-tauri" / "crates" / "core" / "src" / "sample" / "cv.yaml"
 
 try:
     from pdfminer.high_level import extract_text
@@ -69,14 +71,14 @@ def render(tmp: Path, name: str, cv: dict, design: dict, locale: dict | None = N
 
 
 def main() -> int:
-    base = YAML().load(sample.BASE_CV)["cv"]
+    base = YAML().load(SAMPLE)["cv"]
     base = copy.deepcopy(dict(base))
     icons = {"header": {"connections": {"show_icons": True}}}
     shown = [t for t in themes.DEFAULTS if t not in themes.HIDDEN]
     check("the themes are offered first, hidden ones left out",
-          studio.available_themes()[:len(shown)] == shown
-          and not (themes.HIDDEN & set(studio.available_themes())),
-          ", ".join(studio.available_themes()[:len(shown) + 1]))
+          documents.available_themes()[:len(shown)] == shown
+          and not (themes.HIDDEN & set(documents.available_themes())),
+          ", ".join(documents.available_themes()[:len(shown) + 1]))
 
     yellow = "rgb(250, 204, 21)"
     check("a pale accent gets dark text on its band",
@@ -101,7 +103,7 @@ def main() -> int:
         long_cv = {**base, "sections": {"summary": base["sections"]["summary"], "experience": jobs}}
 
         for name in themes.DEFAULTS:
-            schema = studio.design_schema(name)
+            schema = documents.design_schema(name)
             colors = next((g for g in schema["groups"] if g["name"] == "colors"), {"fields": []})
             own = themes.DEFAULTS[name]["colors"]["section_titles"]
             check(f"{name}: Design shows its own defaults",
@@ -170,6 +172,34 @@ def main() -> int:
                 typ = next(Path(tmp / f"out-{name}").glob("*.typ"), None)
                 check(f"{name}: a yellow band gets dark text", bool(r.get("ok")) and typ is not None
                       and "colors-name: rgb(24, 24, 27)," in typ.read_text(encoding="utf-8"))
+
+    # Every theme there is, RenderCV's own included: the dates of a job are
+    # read after its first line and before its first bullet, once.
+    jobs = {"experience": [{"company": "Northwind", "position": "Engineer", "location": "Lyon",
+                            "start_date": "2022-02", "end_date": "2023-12",
+                            "highlights": ["Moved the services", "Cut the bill"]}],
+            "langues": [{"label": "Fran\u00e7ais", "details": "langue maternelle"}]}
+    late, wrong = [], []
+    with tempfile.TemporaryDirectory() as d:
+        for name in documents.available_themes():
+            r = render(Path(d), name, {"name": "Ada Example", "sections": jobs}, {}, {"language": "french"})
+            text = " ".join(readers(r["pdf"])["pypdf"].lower().split()) if r.get("ok") else ""
+            if text.count("2022") != 1 or not text.find("2022") < text.find("moved the services"):
+                late.append(name)
+            if not (("f\u00e9vr. 2022" in text or "f\u00e9vrier 2022" in text) and "d\u00e9c" in text
+                    and ".." not in text and "fran\u00e7ais:" not in text):
+                wrong.append(name)
+    check("in every theme a job's dates are read before its bullet points", not late, ", ".join(late))
+    check("and French prints as French is written: f\u00e9vr. 2022, Fran\u00e7ais :", not wrong, ", ".join(wrong))
+
+    # A CV without a design block, or with one that names no theme.
+    for what, extra in (("no design", ""), ("a design without a theme", "design:\n  page:\n    size: a4\n")):
+        with tempfile.TemporaryDirectory() as d:
+            cv = Path(d) / "plain.yaml"
+            cv.write_text("cv:\n  name: Ada Example\n  sections:\n    summary:\n      - Hello\n" + extra,
+                          encoding="utf-8")
+            r = render_file(cv, Path(d) / "out")
+            check(f"{what}: renders in the default theme", bool(r.get("ok")), (r.get("log") or "")[-200:])
 
     print("\nthemes read as they should" if not fails else f"\n{fails} failure(s)")
     return 1 if fails else 0

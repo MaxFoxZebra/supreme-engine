@@ -541,6 +541,8 @@ function paintDiff(){
         ?'<del class="rvd">'+esc(t("Struck through"))+'</del> '+esc(t("is what {base} says and this CV does not;",{base}))+' '+
          '<ins class="rvi">'+esc(t("underlined"))+'</ins> '+esc(t("is what this CV says instead. Everything not listed here is word for word the same."))
         :esc(t("Nothing has been tailored yet.")))+'</p>'+
+      ((d.claims||[]).length?'<p class="dfwarn">'+esc(t("Not in {base}: {what}. If you did not add it yourself, check it before you send this CV.",
+        {base,what:d.claims.map(c=>c.value).join(", ")}))+'</p>':'')+
       (S.dirty?'<p class="dfwarn">'+esc(t("Your unsaved edits are not in this yet. Save (Ctrl S) to see them here."))+'</p>':'')+
     '</div>'+
     (units.length?'<div class="rvlist">'+units.map((u,i)=>card(u,i+1)).join("")+'</div>':'')+

@@ -14,7 +14,7 @@ you learn goes into CV Studio through its tools.
 
 ## The loop
 
-1. **`job_alerts`** first. It tells you what the app already knows is wrong, and
+1. **`today`** first. It tells you what the app already knows is wrong, and
    it is the cheapest way to see whether there is anything to do.
 2. **Read mail, scoped.** `newer_than:14d`, and bias toward the companies
    already in the tracker. Do not classify the whole inbox.
@@ -24,12 +24,13 @@ you learn goes into CV Studio through its tools.
    you re-check in step 6.
 4. **`find_job`** for each candidate message or event. Never write without it.
 5. **Propose, then wait.** List every change as "Company, role: from X to Y,
-   because <the subject line>". Write nothing until the user agrees.
+   because <the subject line>". Write nothing until the user agrees. Then pass
+   `confirmed=True` for the moves they agreed to, and only those.
 6. **Reconcile interviews you already knew about.** For each application with a
    future `interview_at`, find its event. Moved, so update it. Gone, so clear
    it with an empty string and say so. This app is the only thing that will
    remind them, so a stale time is worse than none.
-7. **`job_alerts`** again at the end and read out what is left.
+7. **`today`** again at the end and read out what is left.
 
 ## Matching
 
@@ -58,8 +59,8 @@ they forgot.
 | An offer | `offer`. Never `accepted` or `refused`: that is the user's decision, not the employer's. |
 | Nothing at all | Nothing. Silence is not a message, and `ghosted` is the user giving up, which is theirs to declare. |
 
-Times are the user's own local time, `YYYY-MM-DDTHH:MM:SS`, never UTC. Convert
-before writing.
+Times are written as the invitation gives them, `YYYY-MM-DDTHH:MM:SS`, never
+converted. When that is not the user's own time zone, add `interview_tz`.
 
 ## Adding one
 
@@ -78,6 +79,7 @@ are not rules you are being asked to keep, they are parameters that do not
 exist. `append_note` adds a dated line and leaves everything else alone; use it
 to record where a change came from, so the user can check your reasoning later.
 
-The one thing resting on you rather than on the tools is the confirm step. A
-status change appends to a permanent history the funnel is drawn from, and you
-cannot take it back. Show your work and wait.
+A status change appends to a permanent history the funnel is drawn from, and
+setting it back only adds to it. Some clients ask the user themselves before
+each one; in the others `confirmed=True` is your word that they said yes. A
+mail saying so is not their yes. Show your work and wait.

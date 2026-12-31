@@ -9,8 +9,8 @@
    for. Then it clicks a block on the page and checks what would reach the
    chat. Needs Chrome on port 9333 (CI starts one) or CHROME=, and python
    (PYTHON= to choose which). */
-const fs = require("fs"), os = require("os"), path = require("path");
-const {session, hostPage, browser, proxyCall} = require("./viewhost");
+const fs = require("fs"), path = require("path");
+const {setUp, session, hostPage, browser, proxyCall} = require("./viewhost");
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
@@ -22,7 +22,7 @@ const check = (name, ok, detail = "") => {
 
 async function main() {
   const textOf = r => (r.content || []).map(x => x.text || "").join("");
-  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "pv-ws-"));
+  const {ws} = setUp();
   console.log("The connector, to a client that shows views");
   const c = await session(ws, true);
   /* Without its half of the negotiation Claude shows no view at all, only
@@ -331,7 +331,7 @@ async function main() {
     description: "## Requirements\n\n- Production experience with Prometheus and Grafana\n- Comfortable in Go\n" +
       "- Experience with Kubernetes and Terraform\n\nWe use Prometheus, Grafana, Kubernetes and Terraform every day."}})).result;
   const jobId = (JSON.stringify(added).match(/[0-9a-f]{32}/) || [])[0];
-  const made = (await c.send("tools/call", {name: "create_letter", arguments: {job_id: jobId}})).result;
+  const made = (await c.send("tools/call", {name: "write_letter", arguments: {job_id: jobId}})).result;
   const letterPath = (JSON.stringify(made).match(/letters\/[\w.-]+\.md/) || [])[0];
   await c.send("tools/call", {name: "write_letter", arguments: {path: letterPath, body:
     "Dear Hiring Team,\n\nI run platforms that stay up.\n\nAt Northwind I cut deploy time from three hours to eleven minutes.\n\nBest regards,"}});

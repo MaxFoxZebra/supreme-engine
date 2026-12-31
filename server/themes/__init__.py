@@ -400,6 +400,28 @@ def _loader():
     return jinja2.FunctionLoader(load)
 
 
+def in_its_language(model):
+    """`model` with the months and the colon its language has, where the CV
+    leaves them as RenderCV sets them: what a CV says itself stays."""
+    import languages
+
+    code = languages.code_of(getattr(model.locale, "language", None))
+    if code not in languages.MONTHS:
+        return model
+    model = model.model_copy(deep=True)
+    unset = type(model.locale)()
+    for key, ours in zip(("month_abbreviations", "month_names"), languages.MONTHS[code]):
+        if getattr(model.locale, key) == getattr(unset, key):
+            setattr(model.locale, key, list(ours))
+    # Some looks add the point themselves, which would now be a second one.
+    written = model.design.templates
+    written.single_date = written.single_date.replace("MONTH_ABBREVIATION.", "MONTH_ABBREVIATION")
+    line = written.one_line_entry
+    if code in languages.COLON and "LABEL:" in line.main_column:
+        line.main_column = line.main_column.replace("LABEL:", "LABEL" + languages.COLON[code])
+    return model
+
+
 _installed = False
 
 
@@ -415,6 +437,11 @@ def install() -> None:
     original_validate = design_mod.validate_design
 
     def validate_design(design, info):
+        # A CV that names no theme is in RenderCV's own default. The settings
+        # every render is given (cv_render.FORCED) make a design without one
+        # of it, which RenderCV stops on.
+        if isinstance(design, dict) and "theme" not in design:
+            design = {"theme": "classic", **design}
         if isinstance(design, dict) and design.get("theme") in DEFAULTS:
             return design_for(design)
         if hasattr(design, "theme") and getattr(design, "theme") in DEFAULTS:
@@ -444,4 +471,11 @@ def install() -> None:
         return env
 
     templater.get_jinja2_environment = get_env
+
+    original_process = templater.process_model
+
+    def process_model(model, file_type):
+        return original_process(in_its_language(model), file_type)
+
+    templater.process_model = process_model
     _installed = True

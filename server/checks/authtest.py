@@ -1,215 +1,139 @@
 """Other programs on this machine cannot use the app without its key.
 
 originsafety.py keeps out web pages in your browser. This is the rest: any
-program, or another account, on the same machine can reach 127.0.0.1 too, so
-the desktop app gives the server a key and the server asks it of every
-request. Checked here: the key comes in the environment and is required, the
-page is handed it only by a request that already has it, the bookmark's
-window gets no key and only what saving a posting takes, saving writes only
-CVs and letters, and "reveal" never opens a file.
+program, or another account, on the same machine can reach 127.0.0.1 too. The
+desktop app listens on no port but the bookmark's; where the interface is
+served (cvstudio-serve, an AI client's side panel) every request needs a key.
+Checked here: the key is required, the page is handed it only by a request
+that already has it, the bookmark's window gets no key and only what saving a
+posting takes, saving writes only CVs and letters, and "reveal" never opens a
+file.
 
     python checks/authtest.py
 """
 
 from __future__ import annotations
 
-import http.client
 import json
 import os
-import socket
-import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 from urllib.parse import quote
 
-HERE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HERE))
-SCRATCH = Path(tempfile.mkdtemp())
-os.environ["XDG_DATA_HOME"] = str(SCRATCH / "data")
-os.environ["LOCALAPPDATA"] = os.environ["XDG_DATA_HOME"]
+from app import App, Checks
 
-import studio  # noqa: E402
-from studio_core import http_server as hs  # noqa: E402
-from studio_core import workspace as ws  # noqa: E402
-from studio_core.context import ctx  # noqa: E402
-
-fails = 0
-KEY = "k3y-for-the-check"
+check = Checks("access")
+NO_KEY = {"X-API-Key": None}
 
 
-def check(name: str, ok: bool, detail: str = "") -> None:
-    global fails
-    print(f"  {'ok  ' if ok else 'FAIL'}  {name}{'  -> ' + detail if detail and not ok else ''}")
-    fails += not ok
+def the_key(app: App) -> None:
+    print("The key")
+    get = lambda path, **headers: app.ask("GET", path, headers={"X-API-Key": headers.get("key")})
+    check("opens the API", get("/api/state", key=app.token).status == 200)
+    check("without it, nothing: not the documents", get("/api/state").status == 401)
+    r = app.ask("POST", "/api/save", {"path": "x.yaml", "yaml": "cv: {}"}, NO_KEY)
+    check("not a save", r.status == 401, r.status)
+    r = app.ask("POST", "/api/assistant/ask", {"prompt": "hi"}, NO_KEY)
+    check("not the assistant, which spends the user's own plan", r.status == 401, r.status)
+    check("nor with a wrong key", get("/api/state", key="nope").status == 401)
+    r = get("/")
+    check("the page without the key does not hand it out", r.status == 401 and app.token not in r.text, r.status)
+    r = get("/?token=" + quote(app.token))
+    check("the page opened with the key has it", r.status == 200 and json.dumps(app.token) in r.text, r.status)
+    r = app.ask("GET", "/clip", headers=NO_KEY, url=app.clip)
+    check("the bookmark's window is never handed it", r.status == 200 and "const API_TOKEN=null" in r.text
+          and app.token not in r.text, r.status)
 
 
-def free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
-
-
-def ask(port: int, method: str, path: str, body=None, key: str | None = None) -> tuple[int, bytes]:
-    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
-    data = json.dumps(body).encode() if body is not None else b""
-    headers = {"Host": f"127.0.0.1:{port}", "Content-Type": "application/json"}
-    if key:
-        headers["X-API-Key"] = key
-    c.request(method, path, body=data, headers=headers)
-    r = c.getresponse()
-    out = r.read()
-    c.close()
-    return r.status, out
-
-
-def the_app() -> None:
-    """The server as the desktop app starts it: key in the environment."""
-    print("The desktop app's server")
-    port, clip = free_port(), free_port()
-    env = dict(os.environ, CVSTUDIO_TOKEN=KEY, CVSTUDIO_CLIP_PORT=str(clip))
-    proc = subprocess.Popen([sys.executable, str(HERE / "studio.py"), "--port", str(port),
-                             "--workspace", str(SCRATCH / "app-ws")], env=env,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        for _ in range(150):
-            try:
-                if ask(port, "GET", "/api/state", key=KEY)[0] == 200:
-                    break
-            except OSError:
-                pass
-            time.sleep(0.2)
-        check("the key it is given in the environment opens the API",
-              ask(port, "GET", "/api/state", key=KEY)[0] == 200)
-        code, _ = ask(port, "GET", "/api/state")
-        check("without it, nothing: not the documents", code == 401, str(code))
-        code, _ = ask(port, "POST", "/api/save", {"path": "x.yaml", "yaml": "cv: {}"})
-        check("not a save", code == 401, str(code))
-        code, _ = ask(port, "POST", "/api/assistant/ask", {"prompt": "hi"})
-        check("not the assistant, which spends the user's Claude plan", code == 401, str(code))
-        check("nor with a wrong key", ask(port, "GET", "/api/state", key="nope")[0] == 401)
-        code, page = ask(port, "GET", "/")
-        check("the page without the key says to open the app, and does not hand it out",
-              code == 401 and KEY.encode() not in page, str(code))
-        code, page = ask(port, "GET", "/?token=" + quote(KEY))
-        check("the page opened with the key, as the app opens it, has it",
-              code == 200 and json.dumps(KEY).encode() in page, str(code))
-        code, page = ask(clip, "GET", "/clip")
-        check("the bookmark's window is never handed it",
-              code == 200 and b"const API_TOKEN=null" in page and KEY.encode() not in page, str(code))
-    finally:
-        proc.terminate()
-        proc.wait(timeout=10)
-
-
-def in_process() -> tuple[int, int]:
-    root = SCRATCH / "ws"
-    ctx.workspace = root
-    ws.bootstrap(root)
-    port, clip = free_port(), free_port()
-    ctx.own_ports.update({port, clip})
-    srv = hs.Server(("127.0.0.1", port), hs.Handler,
-                    config=hs.ServerConfig(api_token=KEY, own_ports={port}, open_network=False))
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    cs = hs.make_clip_server(clip)
-    threading.Thread(target=cs.serve_forever, daemon=True).start()
-    return port, clip
-
-
-def bookmark(clip: int) -> None:
+def the_bookmark(app: App) -> None:
     print("The bookmark's window: no key, and only saving a posting")
+    get = lambda path: app.ask("GET", path, headers=NO_KEY, url=app.clip)
+    post = lambda path, body: app.ask("POST", path, body, NO_KEY, app.clip)
     for path in ("/", "/api/state", "/api/jobs", "/api/doc?path=profile/my-cv.yaml", "/api/prefs"):
-        code, _ = ask(clip, "GET", path)
-        check(f"GET {path} is not there", code == 404, str(code))
+        check(f"GET {path} is not there", get(path).status == 404)
     for path, body in (("/api/save", {"path": "x.yaml", "yaml": "cv: {}"}), ("/api/prefs", {"set": {"a": 1}}),
                        ("/api/reveal", {}), ("/api/assistant/ask", {"prompt": "hi"}),
                        ("/api/jobs/delete", {"id": "x"})):
-        code, _ = ask(clip, "POST", path, body)
-        check(f"POST {path} is not there", code == 404, str(code))
-    code, out = ask(clip, "POST", "/api/jobs", {
-        "title": "Engineer", "company": "Acme", "url": "https://www.jobs.example/o/42?utm_source=x",
-        "cv_path": "profile/my-cv.yaml", "notes": "planted", "status": "pending"})
-    job = json.loads(out) if code == 200 else {}
-    check("it can save a new posting", code == 200 and job.get("id"), out[:200].decode(errors="replace"))
+        check(f"POST {path} is not there", post(path, body).status == 404)
+    r = post("/api/jobs", {"title": "Engineer", "company": "Acme", "url": "https://www.jobs.example/o/42?utm_source=x",
+                           "cv_path": "profile/my-cv.yaml", "notes": "planted", "status": "pending"})
+    job = r.json if r.status == 200 else {}
+    check("it can save a new posting", job.get("id"), r.text[:200])
     check("but nothing beyond the posting and where it came from",
-          not job.get("cv_path") and not job.get("notes"), json.dumps(job)[:300])
-    code, out = ask(clip, "GET", "/api/clip/known?url=" + quote("https://jobs.example/o/42/"))
-    known = (json.loads(out) or {}).get("job") if code == 200 else None
+          not job.get("cv_path") and not job.get("notes"), job)
+    known = get("/api/clip/known?url=" + quote("https://jobs.example/o/42/")).json["job"] or {}
     check("it finds the same link saved before, tracking and www aside",
-          known and known["id"] == job.get("id") and known["has_posting"] is False, out[:200].decode())
+          known.get("id") == job.get("id") and known.get("has_posting") is False, known)
     check("and learns only that one application's name, not the list",
-          known and set(known) == {"id", "company", "title", "url", "has_posting"})
-    code, out = ask(clip, "GET", "/api/clip/known?url=" + quote("https://elsewhere.example/x"))
-    check("a link never saved finds nothing", code == 200 and json.loads(out)["job"] is None)
-    code, _ = ask(clip, "POST", "/api/jobs/update", {"id": job.get("id"), "status": "applied"})
-    check("it can mark the one it saved as applied", code == 200, str(code))
-    code, _ = ask(clip, "POST", "/api/jobs/update", {"id": job.get("id"), "status": "rejected"})
-    check("not move it anywhere else", code == 400, str(code))
+          set(known) == {"id", "company", "title", "url", "has_posting"}, known)
+    r = get("/api/clip/known?url=" + quote("https://elsewhere.example/x"))
+    check("a link never saved finds nothing", r.status == 200 and r.json["job"] is None)
+    r = post("/api/jobs/update", {"id": job.get("id"), "status": "applied"})
+    check("it can mark the one it saved as applied", r.status == 200, r.status)
+    r = post("/api/jobs/update", {"id": job.get("id"), "status": "rejected"})
+    check("not move it anywhere else", r.status == 400, r.status)
 
 
-def saving(port: int) -> None:
+def saving(app: App) -> None:
     print("Saving writes only CVs and letters")
-    root = ctx.workspace
+    save = lambda path, text: app.ask("POST", "/api/save", {"path": path, "yaml": text}).status
     for path in ("run.bat", "run.command", ".cvstudio-edits.json", "tracker/jobs.yaml",
                  "../outside.yaml", "profile/.hidden.yaml", ""):
-        before = (root / path).read_bytes() if path and (root / path).is_file() else None
-        code, _ = ask(port, "POST", "/api/save", {"path": path, "yaml": "echo pwned"}, KEY)
-        after = (root / path).read_bytes() if path and (root / path).is_file() else None
-        check(f"not {path or 'the workspace itself'}", code == 403 and before == after, str(code))
-    cv = next(root.glob("profile/*.yaml"), None)
-    if cv is None:
-        check("a CV is in the scratch workspace", False)
-        return
-    rel = cv.relative_to(root).as_posix()
-    code, _ = ask(port, "POST", "/api/save", {"path": rel, "yaml": cv.read_text(encoding="utf-8")}, KEY)
-    check("a CV still saves", code == 200, str(code))
+        read = lambda: (app.ws / path).read_bytes() if path and (app.ws / path).is_file() else None
+        before, code = read(), save(path, "echo pwned")
+        check(f"not {path or 'the workspace itself'}", code in (403, 404) and before == read(), code)
+    cv = app.ws / "profile" / "my-cv.yaml"
+    code = save("profile/my-cv.yaml", cv.read_text(encoding="utf-8"))
+    check("a CV still saves", code == 200, code)
 
 
-def revealing(port: int) -> None:
+def revealing(app: App, asked: Path) -> None:
+    """What the file manager is asked, by a stand-in for it on the PATH."""
     print("Revealing shows, and never opens a file")
-    root = ctx.workspace.resolve()
-    (root / "run.bat").write_text("echo pwned", encoding="utf-8")
-    (root / "Thing.app").mkdir(exist_ok=True)
-    shown, opened = [], []
-    real_show, real_popen = ws.show_file, hs.subprocess.Popen
-    ws.show_file = lambda p: shown.append(Path(p))
-    hs.subprocess.Popen = lambda args, *a, **k: opened.append(args)
-    try:
-        code, _ = ask(port, "POST", "/api/reveal", {"path": "run.bat"}, KEY)
-        check("a file is shown in its folder, not run", code == 200 and shown == [root / "run.bat"]
-              and not opened, f"{code} {shown} {opened}")
-        shown.clear()
-        code, _ = ask(port, "POST", "/api/reveal", {"path": "Thing.app"}, KEY)
-        if sys.platform == "darwin":
-            check("an app bundle is shown, not launched", shown == [root / "Thing.app"] and not opened,
-                  f"{shown} {opened}")
-        shown.clear()
-        opened.clear()
-        code, _ = ask(port, "POST", "/api/reveal", {}, KEY)
-        check("the workspace folder opens", code == 200 and len(opened) == 1 and not shown
-              and Path(opened[0][-1]).resolve() == root, f"{code} {opened} {shown}")
-        opened.clear()
-        code, _ = ask(port, "POST", "/api/reveal", {"path": "nothing-here"}, KEY)
-        check("something that is not there is not", code == 404 and not opened and not shown, str(code))
-        code, _ = ask(port, "POST", "/api/reveal", {"path": "run.bat"})
-        check("and none of it without the key", code == 401, str(code))
-    finally:
-        ws.show_file, hs.subprocess.Popen = real_show, real_popen
+    mac = sys.platform == "darwin"
+    (app.ws / "run.bat").write_text("echo pwned", encoding="utf-8")
+    (app.ws / "Thing.app").mkdir(exist_ok=True)
+
+    def reveal(body: dict, headers: dict | None = None) -> tuple[int, str]:
+        asked.unlink(missing_ok=True)
+        code = app.ask("POST", "/api/reveal", body, headers).status
+        end = time.time() + (5 if code == 200 else 0.3)
+        while time.time() < end and not (asked.exists() and asked.read_text().endswith("\n")):
+            time.sleep(0.02)
+        return code, asked.read_text().strip() if asked.exists() else ""
+
+    got = reveal({"path": "run.bat"})
+    check("a file is shown in its folder, not run",
+          got == (200, f"-R {app.ws}/run.bat" if mac else str(app.ws)), got)
+    if mac:
+        got = reveal({"path": "Thing.app"})
+        check("an app bundle is shown, not launched", got == (200, f"-R {app.ws}/Thing.app"), got)
+    got = reveal({})
+    check("the workspace folder opens", got == (200, str(app.ws)), got)
+    got = reveal({"path": "nothing-here"})
+    check("something that is not there is not", got == (404, ""), got)
+    got = reveal({"path": "run.bat"}, NO_KEY)
+    check("and none of it without the key", got == (401, ""), got)
+    got = app.ask("POST", "/api/open", {"url": "file:///etc/passwd"}).status
+    check("nor is anything but a web link opened", got == 400, got)
 
 
 def main() -> int:
-    the_app()
-    port, clip = in_process()
-    bookmark(clip)
-    saving(port)
-    revealing(port)
-    print()
-    print(f"{fails} failure(s)" if fails else "nothing on this machine gets in without the key")
-    return 1 if fails else 0
+    with tempfile.TemporaryDirectory() as tmp:
+        bin_, asked = Path(tmp) / "bin", Path(tmp) / "asked"
+        bin_.mkdir()
+        for name in ("open", "xdg-open"):
+            (bin_ / name).write_text(f'#!/bin/sh\necho "$*" > "{asked}"\n')
+            (bin_ / name).chmod(0o755)
+        with App(env={"PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}"}) as app:
+            the_key(app)
+            the_bookmark(app)
+            saving(app)
+            if os.name != "nt":
+                revealing(app, asked)
+    return check.done()
 
 
 if __name__ == "__main__":

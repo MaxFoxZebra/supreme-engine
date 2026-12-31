@@ -1,0 +1,24 @@
+[package]
+name = "cvstudio-app"
+version = "0.50.4"
+description = "CV Studio as an app: what its window and the development server have in common"
+edition = "2021"
+publish = false
+
+[dependencies]
+cvstudio-core = { path = "../core" }
+serde_json = "1"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+# For the Assistant on a ChatGPT plan. The updater brings the same three.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "form", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17"
+tiny_http = { version = "0.12", default-features = false }
+
+# The app in a browser, for developing it and for the checks. Not shipped.
+[[bin]]
+name = "cvstudio-serve"
+path = "src/bin/serve.rs"
+test = false
+doc = false

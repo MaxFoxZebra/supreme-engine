@@ -1,13 +1,12 @@
 //! Where every request from the app goes.
 //!
-//! A route the core owns is answered here, in Rust; any other goes to the
-//! Python worker. Routes move from the second kind to the first as they are
-//! ported, without the interface noticing: same paths, same JSON.
+//! Every route is answered here; what needs one of Python's libraries, the
+//! route asks of the worker ([`crate::worker`]) itself.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::worker::Worker;
+use crate::pages;
 
 /// A request, as the interface made it.
 #[derive(Clone, Debug, Default)]
@@ -43,7 +42,7 @@ impl Request {
 }
 
 /// `+` and `%XX` back to what they stand for.
-fn unquote(s: &str) -> String {
+pub(crate) fn unquote(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -112,64 +111,67 @@ impl Response {
     }
 }
 
-/// Answers a request, or leaves it to the worker.
-pub type Handler = Arc<dyn Fn(&Request) -> Option<Response> + Send + Sync>;
+/// Answers a request.
+pub type Handler = Arc<dyn Fn(&Request) -> Response + Send + Sync>;
 
-/// The routes the core answers itself, and the worker for the rest.
+/// The routes, by method and path, and those that are a whole folder.
+#[derive(Default)]
 pub struct Router {
-    native: HashMap<(String, String), Handler>,
-    worker: Option<Arc<Worker>>,
+    routes: HashMap<(String, String), Handler>,
+    folders: Vec<(String, Handler)>,
 }
 
 impl Router {
-    pub fn new(worker: Option<Arc<Worker>>) -> Self {
-        Self {
-            native: HashMap::new(),
-            worker,
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    /// Answer `method path` here instead of in the worker. A handler that
-    /// returns None leaves that request to the worker after all.
-    pub fn route<R: Into<Option<Response>>>(
+    pub fn route(
         mut self,
         method: &str,
         path: &str,
-        handler: impl Fn(&Request) -> R + Send + Sync + 'static,
+        handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
     ) -> Self {
-        self.native.insert(
-            (method.to_ascii_uppercase(), path.to_string()),
-            Arc::new(move |req| handler(req).into()),
-        );
+        let route = (method.to_ascii_uppercase(), path.to_string());
+        self.routes.insert(route, Arc::new(handler));
         self
     }
 
-    /// Whether the core answers this route itself.
-    pub fn is_native(&self, method: &str, path: &str) -> bool {
-        self.native
-            .contains_key(&(method.to_ascii_uppercase(), path.to_string()))
+    /// Answer every GET of what starts with `path`.
+    pub fn folder(
+        mut self,
+        path: &str,
+        handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
+    ) -> Self {
+        self.folders.push((path.to_string(), Arc::new(handler)));
+        self
     }
 
     pub fn dispatch(&self, req: &Request) -> Response {
         if !matches!(req.method.as_str(), "GET" | "POST" | "HEAD") {
             return Response::error(405, "method not allowed");
         }
-        // HEAD is answered as GET, as the HTTP server did; the transport
-        // drops the body.
-        let method = if req.method == "HEAD" {
-            "GET"
-        } else {
-            &req.method
-        };
-        let own = self
-            .native
-            .get(&(method.to_string(), req.path().to_string()));
-        if let Some(answer) = own.and_then(|h| h(req)) {
-            return answer;
+        let path = req.path();
+        if let Some(answer) = self.routes.get(&(method(req).into(), path.into())) {
+            return answer(req);
         }
-        match &self.worker {
-            Some(w) => w.request(method, &req.target, &req.body),
-            None => Response::error(404, "not found"),
+        if method(req) == "GET" {
+            if let Some(name) = path.strip_prefix("/static/") {
+                return pages::file(name);
+            }
+            if let Some((_, answer)) = self.folders.iter().find(|(p, _)| path.starts_with(p)) {
+                return answer(req);
+            }
         }
+        Response::error(404, "not found")
+    }
+}
+
+/// HEAD is answered as GET, as the HTTP server did; the transport drops the
+/// body.
+fn method(req: &Request) -> &str {
+    match req.method.as_str() {
+        "HEAD" => "GET",
+        m => m,
     }
 }

@@ -16,23 +16,26 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HERE))
-
-import studio  # noqa: E402
+from app import SERVER as HERE
+from app import App
 
 
 def main() -> int:
-    page = studio.INDEX_HTML.replace("__PREFS__", "null").replace("__API_TOKEN__", '"t"')
-    scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
-    # Save to CV Studio's window, and the bookmark itself.
-    clip = studio.CLIP_HTML.replace("__PREFS__", "null").replace("__API_TOKEN__", '"t"')
-    scripts += re.findall(r"<script>(.*?)</script>", clip, re.S)
-    scripts += re.findall(r"<script>(.*?)</script>", studio.DOCS_HTML, re.S)
+    inline = lambda page: re.findall(r"<script(?![^>]*\ssrc=)[^>]*>(.*?)</script>", page, re.S)
+    with App() as app:
+        # The interface, the API's reference, and the window of Save to CV
+        # Studio with the bookmark that opens it.
+        pages = [inline(app.ask("GET", path).text) for path in ("/", "/api/docs")]
+        pages.append(inline(app.ask("GET", "/clip", url=app.clip).text))
+        bookmark = app.get("/api/clip")["bookmarklet"]
+    if not all(pages):
+        print("  FAIL  a page came with no script in it")
+        return 1
+    scripts = [s for page in pages for s in page]
     # The views an AI client shows (MCP Apps): one file each, script inline.
     for view in sorted((HERE / "static").glob("mcp-*.html")):
         scripts += re.findall(r"<script>(.*?)</script>", view.read_text(encoding="utf-8"), re.S)
-    scripts.append(urllib.parse.unquote(studio.bookmarklet()[len("javascript:"):]))
+    scripts.append(urllib.parse.unquote(bookmark[len("javascript:"):]))
     bad = 0
     with tempfile.TemporaryDirectory() as tmp:
         for i, body in enumerate(scripts):

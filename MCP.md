@@ -6,42 +6,56 @@ your job applications up to date. It is the same binary the app uses, just
 started in a different mode, so a CV rendered through a model is identical to
 one rendered by clicking Save.
 
+An AI client is told of 26 tools. The 13 names that became part of another in
+0.51.0 (`list_cvs`, `design_options`, `restore_version`, `create_letter`,
+`add_language`, `translation_status`, `mark_translation_current`, `job_alerts`,
+`calendar`, `job_scans`, `save_person`, `get_interview_prep`,
+`set_company_logo`) still answer a script that calls them, for this release only.
+
 ## The documents
 
 | Tool | What it does |
 |---|---|
-| `list_cvs` | List every CV in your workspace |
-| `read_cv` | Read a CV's YAML source |
+| `read_cv` | Read a CV's YAML source, or a letter's text |
 | `edit_cv_fields` | Change individual fields, **keeping your comments** |
-| `write_cv` | Replace a whole file (blunt; prefer `edit_cv_fields`) |
+| `write_cv` | Replace a whole file (blunt; prefer `edit_cv_fields`), or put a CV or letter back as an earlier version, when you ask. Applications are restored in the app, since a restore would also take back notes and statuses set since |
 | `create_cv` | New blank CV or cover letter, or a duplicate of one. This is how you tailor per application |
+| `write_letter` | Start an application's cover letter in the posting's language, and write it |
+| `translate_cv` | Start a translation of a CV, list what it is missing once its source changed, and mark it up to date |
 | `render_cv` | Render to PDF and **return the page as an image** |
-| `design_options` | Available themes, fonts and page sizes |
-| `workspace_info` | Where the workspace is and what is in it |
+| `workspace_info` | Your base CV, every CV and letter, and, when asked, the themes, fonts and page sizes |
 | `file_history` | Every version of a CV, letter or application, who made it, and what each changed |
-| `restore_version` | Put a CV or letter back as an earlier version, when you ask. Applications are restored in the app, since a restore would also take back notes and statuses set since |
 
 ## The applications
 
 | Tool | What it does |
 |---|---|
-| `list_jobs` | Your applications, trimmed to what identifies them |
-| `read_job` | One in full, including the posting text you saved |
+| `list_jobs` | Your applications, trimmed to what identifies them; with status "found", the jobs your searches found that you have not decided on yet |
+| `read_job` | One in full, including the posting text you saved and, when asked, the interview prep for the next round as you see it |
 | `find_job` | Which application a message or event belongs to. Reports what it found and refuses to choose |
-| `job_alerts` | The same list the Jobs view shows under Attention |
-| `set_job_status` | Move one along the funnel |
-| `update_job_tracking` | Interview time, follow-up date, how a round went (passed or not), who is writing to you, which CV or letter was sent, and the posting (link, text, place, source) |
-| `save_person` | Record someone you are talking to about an application (recruiter, hiring manager, interviewer, referral), from an email thread or an invitation. Completes someone already listed, never removes anyone |
-| `get_interview_prep` | The prep for an application's next round as the user sees it: likely questions (with where each comes from and the user's notes), stories that back the posting's asks, questions to ask. `local` means the app made it from the posting alone |
+| `today` | What needs you now, as the app lists it, and, when asked, the interviews and follow-ups of the weeks ahead, as an iCalendar file too |
+| `score_job` | Score how well your base CV matches the posting, out of 10 |
+| `set_job_status` | Move one along the funnel, once you have said yes: a client that can ask you does, and any other has to tell CV Studio you agreed |
+| `update_job_tracking` | Interview time, follow-up date, how a round went (passed or not), who you are talking to (completing someone already listed, never removing anyone), which CV or letter was sent, the posting (link, text, place, source), and the company's logo |
 | `save_interview_prep` | Write better questions, stories and asks for that round. The user's notes, rehearsal marks and own questions are kept |
 | `ats_check` | Reads a CV's PDF the way an applicant tracking system does: what fails to parse, and which of the posting's keywords it uses |
-| `add_job` | Add one, refusing a likely duplicate unless you confirm. Given the posting's link, it reads the title and full text from the job board itself; given the company's website, it fetches the company's logo too |
+| `add_job` | Add one, refusing a likely duplicate unless you confirm, and asking before it marks one as already sent. Given the posting's link, it reads the title and full text from the job board itself; given the company's website, it fetches the company's logo too |
 | `read_posting` | Read a posting from its link exactly as published: Lever, Greenhouse, Ashby and SmartRecruiters from their public feeds, any other page from the job it describes for search engines |
-| `set_company_logo` | Give a company a logo, from its website or an image on disk, and use it on every application to that company |
 | `record_job_scan` | Hand over the jobs a scheduled search found. They wait in the app as cards for you to say yes or no to; none becomes an application until you do. A job handed over before, decided, or already an application is left out |
-| `job_scans` | What the searches found that you have not decided on yet, and how many you added or passed on |
 | `decide_job_scan` | Your yes or no to a job a search found, when you tell Claude rather than swipe in the app: yes makes it an application, its posting read from its link |
 | `set_base_cv` | Make a CV your base CV, the one every tailored copy is made from, once you have said which it is |
+
+**What a copy says that your base CV does not.** When Claude edits, renders or
+checks a tailored CV, the answer lists every employer, school, title, degree,
+date and number that is not in the CV it came from, so that it checks them with
+you. The app shows the same list above the changes from the base CV. Nothing is
+refused: you may well have just told it something new. A letter's numbers are
+held to its CV and the posting the same way. Names, titles and numbers are
+compared as written; a claim in words alone ("led the team") is yours to read.
+
+**What is not there is refused.** A filter, an argument or a CV field that does
+not exist (`company` on `list_jobs`, `highlight` for `highlights`) gets an error
+that lists the ones there are, rather than being dropped.
 
 `render_cv` returning an image is the point of the whole thing. The model can
 *look* at the rendered page and catch what only shows up visually: a bullet
@@ -126,7 +140,7 @@ Two things it *can* do that the tool names hide:
 
 - **Change the design.** `edit_cv_fields` writes anywhere in the file, not only
   under `cv`, so a patch at `["design", "theme"]` switches the theme. Ask
-  `design_options` first for the legal values.
+  `workspace_info` with `design=True` first for the legal values.
 - **Attach a document to an application**, via `cv_path` or `letter_path` on
   `update_job_tracking`. That is the second half of tailoring: copy the base,
   edit the copy, then say what it was for. It checks the path exists and is
@@ -255,8 +269,8 @@ Files`, and not under `Programs`:
 {
   "mcpServers": {
     "cv-studio": {
-      "command": "C:\\Users\\YOU\\AppData\\Local\\CV Studio\\server-dist\\cv-studio-server.exe",
-      "args": ["--mcp"]
+      "command": "C:\\Users\\YOU\\AppData\\Local\\CV Studio\\server-dist\\cvstudio-mcp.exe",
+      "args": []
     }
   }
 }
@@ -278,8 +292,8 @@ shows the file it wrote.
 {
   "mcpServers": {
     "cv-studio": {
-      "command": "/Applications/CV Studio.app/Contents/Resources/server-dist/cv-studio-server",
-      "args": ["--mcp"]
+      "command": "/Applications/CV Studio.app/Contents/Resources/server-dist/cvstudio-mcp",
+      "args": []
     }
   }
 }
@@ -290,7 +304,7 @@ Restart Claude Desktop. The tools appear under the connectors icon.
 To point it at a workspace other than the default `~/Documents/CV Studio`:
 
 ```json
-"args": ["--mcp", "--workspace", "C:\\Users\\you\\Documents\\Career"]
+"args": ["--workspace", "C:\\Users\\you\\Documents\\Career"]
 ```
 
 ### OpenAI
@@ -301,16 +315,16 @@ three. Add:
 
 ```toml
 [mcp_servers.cv-studio]
-command = "C:\\Users\\YOU\\AppData\\Local\\CV Studio\\server-dist\\cv-studio-server.exe"
-args = ["--mcp", "--workspace", "C:\\Users\\YOU\\Documents\\CV Studio"]
+command = "C:\\Users\\YOU\\AppData\\Local\\CV Studio\\server-dist\\cvstudio-mcp.exe"
+args = ["--workspace", "C:\\Users\\YOU\\Documents\\CV Studio"]
 ```
 
 On macOS the command is
-`/Applications/CV Studio.app/Contents/Resources/server-dist/cv-studio-server`.
+`/Applications/CV Studio.app/Contents/Resources/server-dist/cvstudio-mcp`.
 TOML basic strings take the same backslash escaping as JSON, so Windows paths
 need doubling here too.
 
-`codex mcp add cv-studio -- <command> --mcp` does the same thing from the
+`codex mcp add cv-studio -- <command>` does the same thing from the
 command line, and `codex mcp list` shows what is configured.
 
 ### Hermes Agent
@@ -322,9 +336,8 @@ server name — the same shape as Claude Desktop's, in a different language:
 ```yaml
 mcp_servers:
   cv-studio:
-    command: /Applications/CV Studio.app/Contents/Resources/server-dist/cv-studio-server
+    command: /Applications/CV Studio.app/Contents/Resources/server-dist/cvstudio-mcp
     args:
-      - --mcp
       - --workspace
       - /Users/you/Documents/CV Studio
 ```
@@ -356,8 +369,8 @@ an entry appended to a list rather than a table of its own.
 [[mcp_servers]]
 name = "cv-studio"
 transport = "stdio"
-command = "/Applications/CV Studio.app/Contents/Resources/server-dist/cv-studio-server"
-args = ["--mcp", "--workspace", "/Users/you/Documents/CV Studio"]
+command = "/Applications/CV Studio.app/Contents/Resources/server-dist/cvstudio-mcp"
+args = ["--workspace", "/Users/you/Documents/CV Studio"]
 ```
 
 A fresh Vibe config contains the line `mcp_servers = []`. Delete it. TOML will
@@ -376,17 +389,20 @@ applications to the public internet. That is the opposite of the point.
 The server speaks MCP over stdio, so you can probe it without a client:
 
 ```bash
-echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}' | cv-studio-server --mcp
+echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}' | cvstudio-mcp
 ```
 
 A healthy server answers with its name and protocol version.
+
+Entries written before 0.51 start `cv-studio-server --mcp`. That still works,
+and the app points them at the new program when it next starts.
 
 ## Things worth knowing
 
 **It edits real files.** `edit_cv_fields` and `write_cv` write to disk
 immediately. Every version is kept, with who made it: *History* in the app
 shows what each changed and puts any of them back, and `file_history` and
-`restore_version` let the model do the same for a CV or a letter when you
+`write_cv` let the model do the same for a CV or a letter when you
 ask.
 
 **Every edit is marked in the app.** Which fields a model changed, what they
@@ -423,7 +439,7 @@ content, which is why the tool description steers toward the former.
 
 **It is local.** The server talks to your filesystem, and makes one kind of
 network request: when a model adds an application and passes the company's
-website, or calls `set_company_logo` with one, the server fetches that
+website, or later gives one to `update_job_tracking`, the server fetches that
 company's icon from that website -- from the page, and from wherever the page
 says its icon lives. There is no logo service in between, so nothing learns the
 list of companies you apply to that the companies do not already know. The
@@ -594,8 +610,9 @@ To work on the view, `node checks/viewdev.js` in `server/` shows it the way
 Claude frames it, inline in light and dark, full screen and pinned, and reloads when
 the file changes; `--shots dir` saves screenshots instead. To see it in Claude
 itself without a release, point Claude Desktop's config at the checkout
-(`python server_main.py --mcp --workspace <your workspace> --client claude`,
-run from `server/`) and restart the connector after each change: a client may
+(`src-tauri/target/debug/cvstudio-mcp --workspace <your workspace> --client
+claude`, after `cargo build -p cvstudio-mcp`, with `CVSTUDIO_PYTHON` naming the
+venv's Python) and restart the connector after each change: a client may
 keep the view it loaded.
 
 The model still gets the same summary and page image as before, and a client
@@ -696,10 +713,29 @@ view's own button, or from the browser.
 Every tool has a title and the standard hints: whether it only reads, whether
 it can overwrite something (`write_cv`, a status change) or only adds (a new
 CV, a new application), whether calling it twice changes anything more, and
-whether it reaches a website (`add_job`, `read_posting`, `set_company_logo`).
+whether it reaches a website (`add_job`, `read_posting`, `update_job_tracking`).
 Clients use these to decide what to ask permission for, so the read-only tools
 can be allowed once and the ones that rewrite a file keep asking. The server
 also gives its name, version and the app's icon.
+
+## What newer clients get
+
+The server speaks the 2026-07-28 version of the protocol and every one before
+it back to 2024-11-05, and offers each client what it says it can use:
+
+- **Your documents, to attach.** Your CVs, letters and open applications are
+  offered as resources, so a client that lets you attach one to a message
+  shows them, without the model spending a tool call to find them. A client
+  that listens hears when they change.
+- **A question, asked by the client.** Before replacing a posting you may have
+  edited, or adding a job at a company you already applied to, the server asks
+  you through the client's own form. Without one, the model is refused and
+  told to ask you.
+- **The skills.** The ones in `plugin/skills` are there as prompts you pick,
+  and as skills a model reads when it needs one.
+- **Arguments put right.** A number sent in quotes or a list sent as text is
+  taken as meant; anything else is refused naming the argument, so the next
+  try is the right one.
 
 ## The connector keeps running through an update
 
@@ -729,9 +765,9 @@ shows as **Restart needed** in Settings → AI clients, with the version it runs
 
 Each release also packs the connector as a Claude Desktop extension (MCPB),
 one per platform: `CV-Studio-<version>-macos-arm64.mcpb`, `-macos-x64` and
-`-windows-x64`. It is the same frozen server the app ships, signed the same
+`-windows-x64`. It is the same program the app ships, signed the same
 way, with a `manifest.json` that tells Claude Desktop how to start it
-(`--mcp --workspace <folder> --client claude`) and asks for the one setting
+(`--workspace <folder> --client claude`) and asks for the one setting
 it has, the workspace folder (default `Documents/CV Studio`). A double-click
 installs it; installing a newer one replaces it.
 
@@ -744,7 +780,7 @@ every tool twice) or if the extension points at another folder, and *Connect*
 will not add a second copy.
 
 To build one from a local build: `python server/pack_mcpb.py --server
-server/dist/cv-studio-server --out dist-mcpb`, then `npx @anthropic-ai/mcpb
+src-tauri/server-dist --out dist-mcpb`, then `npx @anthropic-ai/mcpb
 validate` on its `manifest.json`.
 
 ## Updates
@@ -756,12 +792,9 @@ it will install.
 
 Publishing an update:
 
-1. Bump the version in all four places that carry it, which must agree:
-   `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, the `cv-studio`
-   package entry in `src-tauri/Cargo.lock`, and `VERSION` in
-   `server/studio.py`. The shell passes its own version to the server with
-   `--app-version` so the two cannot drift at runtime, but the constant is
-   what a server started by hand reports.
+1. Bump the version everywhere that carries it, which must agree:
+   `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and the `Cargo.toml` of
+   each crate in `src-tauri/crates/`. `cargo check` then updates `Cargo.lock`.
 2. Tag and push: `git tag v0.4.0 && git push origin v0.4.0`.
 3. CI builds Windows, Apple Silicon and Intel, signs them, and attaches
    `latest.json` to the GitHub release. Installed copies pick it up from there.

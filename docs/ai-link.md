@@ -3,6 +3,10 @@
 An investigation into what is still clunky about the two halves of CV Studio,
 and what to do about it.
 
+**This is a record of when the server was Python.** Since 0.51 it is Rust
+(`src-tauri/crates/mcp`), so the files and the `mcp` package named below are
+gone; the reasoning still holds.
+
 **Phases 0 and 1 are built.** Sections 2 to 5 describe what shipped; sections 6
 to 8 are still a plan. What each phase covers, and what is left, is in section 8.
 

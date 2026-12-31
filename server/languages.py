@@ -3,9 +3,9 @@
 A CV's language is RenderCV's `locale.language`, which already puts dates,
 month names and "present" into 22 languages. Everything here is the part of
 translating a CV that has one right answer and so should never wait on an AI
-client: which languages exist, what the common section titles are called in
-the languages people most often apply in, and what language a job posting is
-written in. The prose itself is the user's, or their AI client's, to translate.
+client: which languages exist, and what the common section titles are called in
+the languages people most often apply in. The prose itself is the user's, or
+their AI client's, to translate.
 """
 
 from __future__ import annotations
@@ -46,6 +46,25 @@ BY_NAME = {v[0]: k for k, v in LANGS.items()}
 # translation. Written into the locale of a new copy, where it stays editable.
 PRESENT = {"fr": "aujourd'hui"}
 
+# The months as each language writes them, where RenderCV's are the English
+# habit in other words: a capital, and no point after what was cut short.
+MONTHS = {
+    "fr": (["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août",
+            "sept.", "oct.", "nov.", "déc."],
+           ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+            "août", "septembre", "octobre", "novembre", "décembre"]),
+    "es": (["ene.", "feb.", "mar.", "abr.", "may.", "jun.", "jul.", "ago.",
+            "sept.", "oct.", "nov.", "dic."],
+           ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+            "agosto", "septiembre", "octubre", "noviembre", "diciembre"]),
+    "pt": (["jan.", "fev.", "mar.", "abr.", "maio", "jun.", "jul.", "ago.",
+            "set.", "out.", "nov.", "dez."],
+           ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+            "agosto", "setembro", "outubro", "novembro", "dezembro"]),
+}
+# Before a colon, where the language has a space: one that never breaks.
+COLON = {"fr": "\u00a0:"}
+
 
 def code_of(language: str | None) -> str:
     """A RenderCV language name, or a code, as a code. Unknown means English,
@@ -54,11 +73,6 @@ def code_of(language: str | None) -> str:
         return "en"
     s = str(language).strip().lower()
     return s if s in LANGS else BY_NAME.get(s, "en")
-
-
-def catalogue() -> list[dict]:
-    return [{"code": k, "name": v[0], "native": v[1], "english": v[2], "present": PRESENT.get(k)}
-            for k, v in LANGS.items()]
 
 
 # The sections people actually have, by what they are rather than by what a
@@ -138,50 +152,3 @@ def section_title(key: str, target: str) -> str | None:
     translator."""
     concept = _CONCEPT.get(_norm(key))
     return TITLES.get(concept, {}).get(target) if concept else None
-
-
-# A posting's language, from the words every sentence in it is made of. Only
-# the languages people commonly apply in: a posting is long enough that a few
-# dozen function words each are decisive, and a wrong guess is one click to
-# correct on the application.
-STOPWORDS = {
-    "en": "the and of to in for with you we our are is will on as be your this that an at or have",
-    "fr": "le la les des et de du en pour un une vous nous notre est sont dans avec sur au aux votre ce qui",
-    "de": "der die das und zu den mit für ist sie wir ein eine von auf im dem des nicht unser ihre als",
-    "es": "el la los las de y en para con un una que por del es su nuestro somos se al como tu",
-    "it": "il la le di e che per con un una del della sono nel si è al dei gli nostro come tua",
-    "pt": "o a os as de e do da em para com um uma que por no na é seu nossa você como ao",
-    "nl": "de het een en van in op voor met is zijn wij je jouw ons naar bij als dat die",
-}
-_SW = {k: set(v.split()) for k, v in STOPWORDS.items()}
-
-
-def detect(text: str | None) -> str | None:
-    """The language a posting is written in, or None when there is too little
-    of it to say."""
-    words = re.findall(r"[^\W\d_]+", (text or "").lower())
-    if len(words) < 12:
-        return None
-    scores = {k: sum(w in sw for w in words) for k, sw in _SW.items()}
-    best = max(scores, key=scores.get)
-    ranked = sorted(scores.values(), reverse=True)
-    # A clear winner only: a bilingual posting or a list of technologies is
-    # better left for the user to say.
-    if ranked[0] < 4 or ranked[0] < ranked[1] * 1.4:
-        return None
-    return best
-
-
-def file_language(text: str) -> str:
-    """A document's language, read straight off its YAML text.
-
-    The document list must not parse every file to say what language each is
-    in, so this reads the one line it needs: `language:` under the top-level
-    `locale:`.
-    """
-    m = re.search(r"(?m)^locale:[ \t]*\n((?:[ \t]+.*\n?|[ \t]*\n)*)", text)
-    if not m:
-        return "en"
-    lm = re.search(r"(?m)^[ \t]+language:[ \t]*['\"]?([^'\"\n#]+?)['\"]?[ \t]*(?:#.*)?$",
-                   m.group(1))
-    return code_of(lm.group(1) if lm else None)

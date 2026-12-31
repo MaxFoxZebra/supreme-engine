@@ -22,15 +22,20 @@ window.cvsI18n = (function () {
     let n = null;
     return r.replace(/(\d+)|\(s\)/g, (m, d) => d != null ? (n = +d, m) : n == null ? m : (lang === "fr" ? n < 2 : n === 1) ? "" : "s");
   };
+  /* What a pattern wrote is not run through the patterns again: one that
+     matched its own French would write a change the watcher sees, forever. */
+  const written = new Set();
   function tr(str) {
     if (!D) return null;
     const key = str.replace(/\s+/g, " ").trim();
     if (!key || key.length > 600) return null;
-    let out = D[key];
-    if (out == null) for (const [re, rep] of P) if (re.test(key)) { out = key.replace(re, rep); break; }
+    let out = D[key], byPattern = false;
+    if (out == null && !written.has(key))
+      for (const [re, rep] of P) if (re.test(key)) { out = key.replace(re, rep); byPattern = true; break; }
     if (out == null || out === key) return null;
     out = plur(out);
     if (out === key) return null;
+    if (byPattern) written.add(out.replace(/\s+/g, " ").trim());
     return str.match(/^\s*/)[0] + out + str.match(/\s*$/)[0];
   }
   function attrs(el) {

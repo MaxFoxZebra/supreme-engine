@@ -9,8 +9,9 @@ unpacked it into. That folder is Claude's, not the app's, so an update of the
 desktop app never closes the connector under Claude: no per-version copy is
 needed. An updated extension replaces the old one when it is installed.
 
-The server is the same PyInstaller build the desktop app ships, so the bundle
-is per platform. Unix modes are kept (the binary must stay executable).
+The server is the folder the desktop app ships: the connector, cvstudio-mcp,
+and beside it the PyInstaller build that draws the pages. So the bundle is per
+platform. Unix modes are kept (the binary must stay executable).
 
 The bundle holds no symlinks. Claude Desktop's unpacker does not restore them:
 it writes each one as a small text file holding the link's target. The macOS
@@ -34,7 +35,8 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-EXE = "cv-studio-server"
+EXE = "cvstudio-mcp"
+DRAWS = "cv-studio-server"
 
 
 def manifest(version: str, platform: str) -> dict:
@@ -66,7 +68,7 @@ def manifest(version: str, platform: str) -> dict:
             "entry_point": f"server/{exe}",
             "mcp_config": {
                 "command": "${__dirname}/server/" + exe,
-                "args": ["--mcp", "--workspace", "${user_config.workspace}", "--client", "claude"],
+                "args": ["--workspace", "${user_config.workspace}", "--client", "claude"],
                 "env": {"CVSTUDIO_EXTENSION": "1"},
             },
         },
@@ -108,9 +110,10 @@ def _check_link(link: Path, server: Path) -> None:
 
 
 def pack(server: Path, platform: str, out: Path, version: str) -> Path:
-    exe = server / (EXE + (".exe" if platform == "win32" else ""))
-    if not exe.is_file():
-        raise SystemExit(f"{exe} is not there: point --server at PyInstaller's onedir output")
+    programs = [server / (name + (".exe" if platform == "win32" else "")) for name in (EXE, DRAWS)]
+    for exe in programs:
+        if not exe.is_file():
+            raise SystemExit(f"{exe} is not there: point --server at the folder the app ships")
     out.mkdir(parents=True, exist_ok=True)
     import platform as pf
     arch = os.environ.get("MCPB_ARCH") or ("arm64" if pf.machine().lower() in ("arm64", "aarch64") else "x64")
@@ -133,7 +136,7 @@ def pack(server: Path, platform: str, out: Path, version: str) -> Path:
                 info = zipfile.ZipInfo(arc, date_time=(2024, 1, 1, 0, 0, 0))
                 info.create_system = 3
                 mode = st.st_mode & 0o777
-                if f == exe or platform != "win32" and mode & 0o111:
+                if f in programs or platform != "win32" and mode & 0o111:
                     mode |= 0o755
                 info.external_attr = (stat.S_IFREG | (mode or 0o644)) << 16
                 info.compress_type = zipfile.ZIP_DEFLATED
@@ -145,7 +148,7 @@ def pack(server: Path, platform: str, out: Path, version: str) -> Path:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--server", required=True, type=Path, help="PyInstaller's onedir output")
+    ap.add_argument("--server", required=True, type=Path, help="the folder the app ships, src-tauri/server-dist")
     ap.add_argument("--platform", default={"win32": "win32", "darwin": "darwin"}.get(sys.platform, "linux"),
                     choices=["darwin", "win32", "linux"])
     ap.add_argument("--out", default=Path("dist-mcpb"), type=Path)
@@ -153,9 +156,8 @@ def main() -> int:
     a = ap.parse_args()
     version = a.version
     if not version:
-        import re
-        version = re.search(r'^VERSION = "([^"]+)"', (HERE / "studio.py").read_text(encoding="utf-8"),
-                            re.M).group(1)
+        config = HERE.parent / "src-tauri" / "tauri.conf.json"
+        version = json.loads(config.read_text(encoding="utf-8"))["version"]
     print(pack(a.server, a.platform, a.out, version))
     return 0
 

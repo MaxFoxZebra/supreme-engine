@@ -1,44 +1,30 @@
-"""CV YAML round-trip editing, rendering, block mapping, ATS checks, and design schema."""
+"""CVs as the worker handles them: their YAML edited with its comments kept,
+their pages drawn, and what an applicant tracking system reads on those.
+
+The core (src-tauri/crates/core) decides which document, writes the files and
+keeps the books. The functions that edit go from text to text."""
 
 from __future__ import annotations
 
-import hashlib
 import io
-import os
+import json
 import re
-import shutil
-import tempfile
 import threading
 import time
 from pathlib import Path
 
 from ruamel.yaml.comments import CommentedMap
 
-from .context import (
-    PAGE_SIZES,
-    THEMES,
-    ats,
-    cjkfonts,
-    ctx,
-    cv_map,
-    is_letter,
-    jobstore,
-    languages,
-    letters,
-    rel,
-    render_file,
-    review,
-    safe_path,
-    themes,
-    to_plain,
-    yaml_rt,
-)
-from . import history_scans as _hist
-from . import letters_prep as _lp
-from . import provenance as _prov
-from . import translations as _trans
-from . import workspace as _ws
+import ats
+import cjkfonts
+import cv_map
+import languages
+import letters
+import review
+import themes
+from cv_render import render_file
 
+from .context import PAGE_SIZES, THEMES, ctx, is_letter, rel, to_plain, yaml_rt
 
 _DEFAULTS: dict = {}
 
@@ -54,63 +40,18 @@ def design_defaults(theme: str) -> dict:
     return _DEFAULTS[theme]
 
 
-
 # --------------------------------------------------------------------------
 # documents
 # --------------------------------------------------------------------------
 
-def write_doc(path: Path, text: str, tool: str = "write") -> dict:
-    """Replace a whole document, recording which fields that turned out to move.
-
-    A whole-file write says nothing about what changed, so the difference has
-    to be measured: parse what is there, write, parse what is now there. That
-    keeps the marks the same whether a field was set through a patch or a file
-    was replaced wholesale.
-    """
-    if is_letter(path):
-        path.write_text(text, encoding="utf-8")
-        return {"changed": []}
-    before = None
+def _loads(text: str) -> str:
+    """`text`, once it is certain to read back: an edit that cannot be read
+    again is refused before the file is touched, not found out after."""
     try:
-        before = to_plain(yaml_rt.load(path.read_text(encoding="utf-8")))
-    except Exception:
-        pass
-    path.write_text(text, encoding="utf-8")
-    try:
-        after = to_plain(yaml_rt.load(text))
-    except Exception:
-        return {"changed": []}
-    if (before or {}).get("design") != (after or {}).get("design"):
-        _trans.sync_design(path)
-    return {"changed": _prov.record_edits(path, before, after, tool)}
-
-
-def load_doc(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8")
-    try:
-        data, err = yaml_rt.load(text), None
+        yaml_rt.load(text)
     except Exception as exc:
-        data, err = None, str(exc)
-    # The mtime is what lets the editor tell its own writes apart from someone
-    # else's -- Claude's, usually -- and reload rather than overwrite.
-    plain = to_plain(data) if data else None
-    return {"yaml": text, "data": plain,
-            "parse_error": err, "mtime": path.stat().st_mtime,
-            # Where each block lives in the source, so the YAML tab can show
-            # the same selection the page and the form do.
-            "lines": line_map(data, text) if data else {},
-            # Who last wrote each field, and how it differs from the CV it was
-            # tailored from. Never written back into the file.
-            "prov": _prov.provenance(path, plain),
-            # Which language this is in, the other languages of the same CV,
-            # and what its source changed since it was translated.
-            "family": _trans.language_family(path),
-            "drift": _trans.translation_drift(path),
-            # How this document would point at the workspace photo, when
-            # there is one to point at.
-            "photo_ref": _ws.photo_ref(path) if _ws.photo_info() else None,
-            # What an AI client changed that you have not yet kept or undone.
-            "review": _prov.review_payload(path)}
+        raise ValueError("Not saved: with that change the file could not be read.") from exc
+    return text
 
 
 def line_map(doc, text: str) -> dict:
@@ -166,33 +107,22 @@ def line_map(doc, text: str) -> dict:
     return out
 
 
-def apply_ops(path: Path, ops: list[dict], tool: str = "edit") -> dict:
-    """Add and remove whole entries and sections.
+def _dumped(data) -> str:
+    buf = io.StringIO()
+    yaml_rt.dump(data, buf)
+    return buf.getvalue()
 
-    apply_patches deliberately refuses a path that is not already in the
-    document -- that refusal is what tells a model it mis-indexed an entry
-    instead of quietly writing a new one somewhere. Structure is the other
-    half of that bargain: adding an entry IS creating a path that did not
-    exist, so it has to be asked for in as many words rather than inferred
-    from a patch that happened to land past the end of a list.
 
-    RenderCV types a section by the entries in it -- every section is a
-    list[OneLineEntry] or a list[ExperienceEntry], never a mixture -- so a
-    section with nothing in it cannot be typed and fails validation. Removing
-    the last entry therefore removes the section, which is what "remove" meant
-    anyway; leaving an empty one behind would break the render of a document
-    that was fine a moment ago.
-
-    Returns the same {"applied", "missed", "changed"} shape as apply_patches.
-    """
-    data = yaml_rt.load(path.read_text(encoding="utf-8"))
+def _with_ops(text: str, ops: list[dict]) -> tuple:
+    """`text` with `ops` made in it: (before, after, new text, applied,
+    missed). The new text is None when there is no CV to make them in."""
+    data = yaml_rt.load(text)
     before = to_plain(data)
     applied: list[dict] = []
     missed: list[dict] = []
     cv = data.get("cv") if hasattr(data, "get") else None
     if cv is None:
-        return {"applied": [], "missed": [{"op": o, "why": "no cv in this file"}
-                                          for o in ops], "changed": []}
+        return before, before, None, [], [{"op": o, "why": "no cv in this file"} for o in ops]
     for op in ops:
         kind = op.get("op")
         if cv.get("sections") is None:
@@ -224,16 +154,20 @@ def apply_ops(path: Path, ops: list[dict], tool: str = "edit") -> dict:
             applied.append(op)
         except (KeyError, IndexError, ValueError, TypeError) as exc:
             missed.append({"op": op, "why": f"{type(exc).__name__}: {exc}"})
-    import io
-    buf = io.StringIO()
-    yaml_rt.dump(data, buf)
-    path.write_text(buf.getvalue(), encoding="utf-8")
-    return {"applied": applied, "missed": missed,
-            "changed": _prov.record_edits(path, before, to_plain(data), tool)}
+    return before, to_plain(data), _dumped(data), applied, missed
+
+
+def _same(a, b) -> bool:
+    """The same value of the same type: 1 is not true, nor "1"."""
+    return json.dumps(a, default=str) == json.dumps(b, default=str)
 
 
 def _patch_data(data, patches: list[dict]) -> tuple[list, list]:
-    """Write `patches` into loaded YAML: (applied paths, missed)."""
+    """Write `patches` into loaded YAML: (applied paths, missed).
+
+    The form sends every field it shows. One that already has the value is
+    left as it was written: its quotes, its line breaks and its comments are
+    the user's."""
     applied: list[list] = []
     missed: list[dict] = []
     for patch in patches:
@@ -262,10 +196,12 @@ def _patch_data(data, patches: list[dict]) -> tuple[list, list]:
             continue
         last = keys[-1]
         try:
-            if isinstance(node, list):
-                node[int(last)] = value
-            else:
-                node[last] = value
+            at = int(last) if isinstance(node, list) else last
+            if isinstance(node, list) or at in node:
+                if _same(to_plain(node[at]), value):
+                    applied.append(keys)
+                    continue
+            node[at] = value
         except (KeyError, IndexError, ValueError, TypeError):
             missed.append({"path": keys, "why": "no such field"})
             continue
@@ -273,30 +209,16 @@ def _patch_data(data, patches: list[dict]) -> tuple[list, list]:
     return applied, missed
 
 
-def save_patches(path: Path, patches: list[dict]) -> dict:
-    """The user's own edits, from the app's form: written to the file, and
-    into the copy an AI client's changes are reviewed against, so they are
-    neither shown as the client's change nor taken back by its Undo.
-
-    Into that copy only where the entry, or the field outside any entry,
-    still reads there as it did in the file before this save. Anywhere the
-    client changed, the two no longer line up by position, and the edit is
-    left in the review as it was before this (edit_on_page does the same).
-    """
-    pre = path.read_text(encoding="utf-8")
-    wrote = apply_patches(path, patches, "save")
-    done = [p for p in patches if (p.get("path") or []) in wrote["applied"]]
-    rp = rel(path)
-    kept = (review.entry(ctx.workspace, rp) or {}).get("before")
-    if kept is None or not done:
-        return wrote
+def _mirrored(pre: str, kept: str, done: list[dict]) -> str | None:
+    """`kept`, the text a review compares with, with the patches of `done`
+    that land on something it still says as `pre` did. None for none."""
     try:
         data = yaml_rt.load(kept)
         was = to_plain(yaml_rt.load(pre))
     except Exception:
-        return wrote
+        return None
     if not isinstance(data, dict) or not isinstance(was, dict):
-        return wrote
+        return None
     then = to_plain(data)
     missing = object()
 
@@ -313,44 +235,144 @@ def save_patches(path: Path, patches: list[dict]) -> dict:
 
     same = [p for p in done if at(was, anchor(p["path"])) == at(then, anchor(p["path"]))]
     if not same:
-        return wrote
+        return None
     _patch_data(data, same)
-    buf = io.StringIO()
-    yaml_rt.dump(data, buf)
-    if buf.getvalue() != kept:
-        review.set_before(ctx.workspace, rp, buf.getvalue())
-    return wrote
+    return _dumped(data)
 
 
-def apply_patches(path: Path, patches: list[dict], tool: str = "edit", record: bool = True) -> dict:
-    """Set individual fields, keeping the rest of the file and its comments.
-
-    Returns {"applied": [...], "missed": [...], "changed": [...]}. `missed`
-    matters: a patch whose path does not exist in the document is skipped, and
-    reporting that as a success is how a model mis-indexes an entry, is told it
-    worked, and moves on. The paths that actually changed value are recorded as
-    provenance on the way past; not for a preview's scratch copy (`record`
-    False), which is no one's document.
-    """
-    data = yaml_rt.load(path.read_text(encoding="utf-8"))
+def _with_patches(text: str, patches: list[dict]) -> tuple:
+    """`text` with `patches` made in it, as _with_ops has it."""
+    data = yaml_rt.load(text)
     if not isinstance(data, dict):
         # Empty, comments only, or caught mid-write by another program:
         # writing it back would replace the file with `null`.
-        return {"applied": [], "missed": [{"path": p.get("path") or [], "why": "no cv in this file"}
-                                          for p in patches], "changed": []}
+        return None, None, None, [], [{"path": p.get("path") or [], "why": "no cv in this file"}
+                                      for p in patches]
     before = to_plain(data)
     applied, missed = _patch_data(data, patches)
-    import io
-    buf = io.StringIO()
-    yaml_rt.dump(data, buf)
-    path.write_text(buf.getvalue(), encoding="utf-8")
-    if not record:
-        return {"applied": applied, "missed": missed, "changed": []}
     after = to_plain(data)
-    if (before or {}).get("design") != (after or {}).get("design"):
-        _trans.sync_design(path)
-    return {"applied": applied, "missed": missed,
-            "changed": _prov.record_edits(path, before, after, tool)}
+    return before, after, text if _same(before, after) else _dumped(data), applied, missed
+
+
+def entry_title(entry, i: int) -> str:
+    """What the outline calls an entry. Kept in step with entryTitle() in the UI.
+
+    Every RenderCV entry type keeps its headline under a different key, so this
+    is a preference order rather than one lookup.
+    """
+    if not isinstance(entry, dict):
+        return " ".join(str(entry or "").split()[:4]) or f"entry {i + 1}"
+    for k in ("company", "institution", "name", "title", "label", "position",
+              "bullet"):
+        if entry.get(k):
+            return str(entry[k])
+    return f"entry {i + 1}"
+
+
+def edit_text(text: str, patches: list[dict] | None = None, ops: list[dict] | None = None,
+              kept: str | None = None) -> dict:
+    """The edits a save asks for, made in a CV's text and nowhere else: the
+    core (src-tauri/crates/core) does the reading, the writing and the
+    bookkeeping. {steps: [{text, applied, missed}], kept}: a step for the
+    patches and one for the ops, each from the text before it, and what a
+    review should now compare with, None when that does not change."""
+    steps, now = [], None
+    for wanted, make in ((patches, _with_patches), (ops, _with_ops)):
+        if wanted is None:
+            continue
+        _, _, new, applied, missed = make(text, wanted)
+        steps.append({"text": new, "applied": applied if new is not None else [], "missed": missed})
+        if make is _with_patches and kept is not None and applied:
+            now = _mirrored(text, kept, [p for p in patches if (p.get("path") or []) in applied])
+        text = text if new is None else new
+    return {"steps": steps, "kept": now}
+
+
+def resolve_text(before: str, now: str, ids: list[str], action: str, letter: bool = False) -> dict:
+    """A document and the text its review compares with, once the units `ids`
+    are kept or undone: {text, kept}."""
+    if letter:
+        text, kept = review.letter_resolve(letters, before, now, set(ids), action)
+    else:
+        text, kept = review.cv_resolve(yaml_rt, to_plain, entry_title, before, now, set(ids), action)
+        _loads(text if action == "undo" else kept)
+    return {"text": text, "kept": kept}
+
+
+def opened(text: str) -> dict:
+    """What the editor needs of a CV's text: what it says, or why it cannot
+    be read, and where each block of it is."""
+    try:
+        data, error = yaml_rt.load(text), None
+    except Exception as exc:
+        data, error = None, str(exc)
+    return {"data": to_plain(data) if data else None, "parse_error": error,
+            "lines": line_map(data, text) if data else {}}
+
+
+def read_text(text: str) -> dict:
+    """What a YAML text says, for one the core's own reader is not certain
+    of. Raises when it cannot be read."""
+    try:
+        return {"value": to_plain(yaml_rt.load(text))}
+    except Exception as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def design_text(text: str, source: str) -> dict:
+    """`text` with the design block of `source`; None if it has it already."""
+    data, design = yaml_rt.load(text), yaml_rt.load(source).get("design")
+    if to_plain(data.get("design")) == to_plain(design):
+        return {"text": None}
+    data["design"] = design
+    return {"text": _dumped(data)}
+
+
+def locale_text(text: str, code: str) -> dict:
+    """`text` printed in another language: its locale, and nothing else."""
+    data = yaml_rt.load(text)
+    loc = data.get("locale")
+    if not isinstance(loc, dict):
+        loc = data["locale"] = CommentedMap()
+    loc["language"] = languages.LANGS[code][0]
+    if code in languages.PRESENT:
+        loc["present"] = languages.PRESENT[code]
+    else:
+        # Left behind from another language it would print in that one, and
+        # empty RenderCV refuses the file.
+        loc.pop("present", None)
+    return {"text": _dumped(data)}
+
+
+def translated_text(text: str, code: str) -> dict:
+    """The scaffold of a translation: the locale set, the section titles
+    known in that language translated, and nothing else changed. {text,
+    renamed: {from: to}, kept: [titles left to translate], font}."""
+    data = yaml_rt.load(text)
+    cv = data.get("cv") or {}
+    renamed, kept = {}, []
+    secs = cv.get("sections")
+    if isinstance(secs, dict):
+        fresh = CommentedMap()
+        for key, val in secs.items():
+            title = languages.section_title(str(key), code)
+            if title and title != key:
+                renamed[str(key)] = title
+            elif not title:
+                kept.append(str(key))
+            fresh[title or key] = val
+        cv["sections"] = fresh
+    loc = data["locale"] = CommentedMap()
+    loc["language"] = languages.LANGS[code][0]
+    if code in languages.PRESENT:
+        loc["present"] = languages.PRESENT[code]
+    out = {"text": _dumped(data), "renamed": renamed, "kept": kept, "font": None}
+    # Fetched now rather than at the first render, so it is usually there by
+    # the time the copy is translated.
+    if cjkfonts.fetch([code]):
+        _, name, mb = cjkfonts.CUTS[code]
+        out["font"] = {"language": name, "mb": mb}
+    return out
 
 
 # Error text from RenderCV is precise but not friendly. These are the failures
@@ -411,7 +433,7 @@ def outline_of(data: dict | None) -> list[tuple[str, int]]:
     return [(k, len(v or [])) for k, v in sections.items()]
 
 
-def block_map(result: dict, source: Path) -> dict | None:
+def block_map(result: dict, source: Path) -> tuple[dict | None, str | None]:
     """Where each section and entry of a render landed on the page.
 
     Best effort by design: this only makes the preview clickable, so anything
@@ -419,17 +441,10 @@ def block_map(result: dict, source: Path) -> dict | None:
     costs the click targets and nothing else. The render itself has already
     succeeded by the time this runs.
     """
-    if cv_map is None:
-        return None, "Typst mapping is unavailable in this build"
     if not result.get("typ"):
         return None, "the render produced no Typst source to read"
     reasons: list = []
     try:
-        # Parsed here rather than through load_doc: this wants the section
-        # names and nothing else, and load_doc also computes provenance and a
-        # line map, which is work nobody asked for on every render -- and one
-        # more thing that can throw where the only consequence is the click
-        # targets silently vanishing.
         outline = outline_of(to_plain(yaml_rt.load(
             source.read_text(encoding="utf-8"))))
         if not outline:
@@ -473,12 +488,8 @@ def _shape(result: dict, source: Path) -> dict:
 
 
 def output_dir(path: Path) -> Path:
-    """Where a document's render lands.
-
-    Shared with the MCP server so that a CV rendered from Claude Desktop and
-    one rendered by clicking Render end up as the same file, rather than two
-    PDFs in different folders that quietly drift apart.
-    """
+    """Where a document's render lands: one place, whether the app or an AI
+    client asked for it. The core knows it too (pages_of in drawing.rs)."""
     if path.parent.name in ("profile", "letters"):
         return ctx.workspace / "assets" / path.stem
     return path.parent / "output"
@@ -496,9 +507,8 @@ def last_pdf(path: Path) -> Path | None:
     """
     out = output_dir(path)
     letter = is_letter(path)
-    pdfs = sorted((f for f in out.glob("*.pdf") if letters.is_output(f) == letter),
-                  key=lambda f: f.stat().st_mtime, reverse=True) if out.is_dir() else []
-    return pdfs[0] if pdfs else None
+    pdfs = [f for f in out.glob("*.pdf") if letters.is_output(f) == letter]
+    return max(pdfs, key=lambda f: f.stat().st_mtime, default=None)
 
 
 def current_pdf(path: Path) -> tuple[Path | None, dict | None]:
@@ -513,24 +523,12 @@ def current_pdf(path: Path) -> tuple[Path | None, dict | None]:
     return ctx.workspace / r["pdf"], None
 
 
-def job_for(path: Path, job_id: str | None = None) -> dict | None:
-    """The application to check a CV against: the one named, else the one this
-    CV is attached to."""
-    if jobstore is None:
-        return None
-    jobs = jobstore.list_jobs(ctx.workspace)
-    if job_id:
-        return next((j for j in jobs if j["id"] == job_id), None)
-    return next((j for j in jobs if j.get("cv_path") == rel(path)), None)
-
-
-def ats_report(path: Path, job_id: str | None = None,
-               posting: str | None = None) -> dict:
+def ats_report(path: Path, job: dict | None = None, posting: str | None = None) -> dict:
     """What an ATS reads from this CV's PDF, and how it meets a posting.
 
-    The posting is the one pasted, else the named application's, else the
-    application this CV is attached to. No posting is not an error: the
-    parsing checks stand on their own.
+    The posting is the one pasted, else that of `job`, the application the CV
+    is checked for. No posting is not an error: the parsing checks stand on
+    their own.
     """
     pdf, failed = current_pdf(path)
     if pdf is None:
@@ -547,21 +545,20 @@ def ats_report(path: Path, job_id: str | None = None,
            "checks": ats.parse_checks(pages, data), "against": None,
            "keywords": None}
     # An empty posting is a choice ("check it against nothing"), not an
-    # absence, so only None falls back to the attached application.
-    job = None if posting is not None else job_for(path, job_id)
-    source = posting.strip() if posting is not None else (job or {}).get("description")
-    if job:
-        out["against"] = {"job_id": job["id"], "company": job.get("company"),
-                          "title": job.get("title"),
-                          "has_posting": bool(job.get("description"))}
-    elif source:
-        out["against"] = {"pasted": True, "has_posting": True}
+    # absence, so only None falls back to the application.
+    if posting is not None:
+        source, company = posting.strip(), None
+        if source:
+            out["against"] = {"pasted": True, "has_posting": True}
+    else:
+        source, company = (job or {}).get("description"), (job or {}).get("company")
+        if job:
+            out["against"] = {"job_id": job["id"], "company": company,
+                              "title": job.get("title"), "has_posting": bool(source)}
     if source:
-        terms = ats.keywords(source, (job or {}).get("company"))
-        out["keywords"] = ats.match(terms, text)
+        out["keywords"] = ats.match(ats.keywords(source, company), text)
     # Where the job is does not depend on which posting it is checked against.
-    where = job or job_for(path, job_id)
-    if where and (data.get("cv") or {}).get("photo") and photo_unusual(where):
+    if job and (data.get("cv") or {}).get("photo") and photo_unusual(job):
         out["checks"].append({
             "id": "photo", "level": "warn",
             "title": "A photo, for a posting where CVs usually have none",
@@ -587,63 +584,12 @@ def photo_unusual(job: dict) -> bool:
     return bool(PHOTO_UNUSUAL.search(where))
 
 
-# The parsing problems RenderCV's own design options solve, keyed by the
-# id parse_checks gives them.
-ATS_FIXES = {
-    "icons": (["design", "header", "connections", "show_icons"], False),
-    "urls": (["design", "header", "connections",
-              "display_urls_instead_of_usernames"], True),
-    "hyphens": (["design", "typography", "alignment"], "justified-with-no-hyphenation"),
-}
-
-
-def ats_fix(path: Path, fix: str) -> dict:
-    if fix not in ATS_FIXES:
-        raise ValueError(f"Unknown fix: {fix}")
-    keys, value = ATS_FIXES[fix]
-    from ruamel.yaml.comments import CommentedMap
-    doc = yaml_rt.load(path.read_text(encoding="utf-8"))
-    node = doc
-    for k in keys[:-1]:
-        # apply_patches will not create a missing branch, and the starter CV
-        # has no design.header at all, so this builds it.
-        if not isinstance(node.get(k), dict):
-            node[k] = CommentedMap()
-        node = node[k]
-    node[keys[-1]] = value
-    import io
-    buf = io.StringIO()
-    yaml_rt.dump(doc, buf)
-    return write_doc(path, buf.getvalue(), "save")
-
-
-def thumb(path: Path) -> dict:
-    """The first page as it was last rendered, and whether that is still true.
-
-    Read off disk rather than rendered, because the base card asks on every
-    boot and a render is seconds of work. A page older than the YAML is still
-    returned -- it is the right shape while the new one is made -- but marked,
-    so the caller knows to render rather than show last week's CV as today's.
-    """
-    pdf = last_pdf(path)
-    first = pdf.with_name(f"{pdf.stem}_1.png") if pdf else None
-    if not first or not first.is_file():
-        return {"png": None, "fresh": False}
-    made = first.stat().st_mtime
-    return {"png": f"/api/asset?path={rel(first)}&v={int(made * 1000)}",
-            "fresh": made >= path.stat().st_mtime}
-
-
-def preview(path: Path, text: str | None = None,
-            patches: list[dict] | None = None) -> dict:
-    """Render unsaved editor content without writing to the user's file.
-
-    The scratch file goes beside the original rather than into a temp directory
-    because RenderCV resolves a `fonts/` folder relative to the input file;
-    rendering elsewhere would silently drop any custom font.
-    """
-    with _PREVIEW_LOCK:
-        return _preview(path, text, patches)
+def _empty(folder: Path) -> None:
+    for stale in folder.iterdir() if folder.is_dir() else ():
+        try:
+            stale.unlink()
+        except OSError:     # a folder, or open in another program
+            pass
 
 
 # One preview at a time, and one theme tile: each run writes the same scratch
@@ -653,35 +599,31 @@ _PREVIEW_LOCK = threading.Lock()
 _THEME_LOCK = threading.Lock()
 
 
-def _preview(path: Path, text: str | None, patches: list[dict] | None) -> dict:
-    tmp = path.parent / (".cvstudio-preview" + path.suffix)
+def _draw(path: Path, name: str, text: str, out: Path, shape):
+    """Render `text` as if it were in `path`, in a scratch file beside it:
+    RenderCV looks for a `fonts/` folder relative to the file it is given, and
+    anywhere else a custom font would silently be dropped. What was in `out`
+    is cleared first, or stale pages would stay for anything that looks."""
+    tmp = path.parent / (name + path.suffix)
     try:
-        # Form edits arrive as patches, so start from the saved file and apply
-        # them to the scratch copy; the YAML tab sends its text directly.
-        tmp.write_text(text if text is not None
-                       else path.read_text(encoding="utf-8"), encoding="utf-8")
-        if patches:
-            apply_patches(tmp, patches, record=False)
-        # Shaped against the scratch copy, not the saved file: the block map has
-        # to describe the document as it was just rendered, unsaved edits and
-        # all. `tmp` is still on disk here -- the unlink below runs after.
-        # Every document previews into this one folder, so last time's output
-        # is still sitting in it. Clear it: otherwise the folder grows without
-        # bound and stale pages linger for anything that looks at it.
-        scratch = ctx.workspace / "assets" / ".preview"
-        if scratch.is_dir():
-            for stale in scratch.iterdir():
-                if stale.is_file():
-                    try:
-                        stale.unlink()
-                    except OSError:
-                        pass
-        return _shape(render_file(tmp, scratch), tmp)
+        tmp.write_text(text, encoding="utf-8")
+        _empty(out)
+        return shape(render_file(tmp, out), tmp)
     finally:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        tmp.unlink(missing_ok=True)
+
+
+def _patched(path: Path, text: str | None, patches: list[dict] | None) -> str:
+    text = path.read_text(encoding="utf-8") if text is None else text
+    return (_with_patches(text, patches)[2] or text) if patches else text
+
+
+def preview(path: Path, text: str | None = None, patches: list[dict] | None = None) -> dict:
+    """Render unsaved editor content without writing to the user's file: the
+    YAML tab sends its text, the form its edits to the saved one."""
+    with _PREVIEW_LOCK:
+        return _draw(path, ".cvstudio-preview", _patched(path, text, patches),
+                     ctx.workspace / "assets" / ".preview", _shape)
 
 
 def theme_preview(path: Path, theme: str, patches: list[dict] | None = None) -> dict:
@@ -694,37 +636,16 @@ def theme_preview(path: Path, theme: str, patches: list[dict] | None = None) -> 
     """
     if theme not in available_themes():
         raise ValueError(f"Unknown theme: {theme}")
-    with _THEME_LOCK:
-        return _theme_preview(path, theme, patches)
-
-
-def _theme_preview(path: Path, theme: str, patches: list[dict] | None) -> dict:
+    text = _patched(path, None, [*(patches or []), {"path": ["design", "theme"], "value": theme}])
     stem = re.sub(r"[^A-Za-z0-9_-]+", "-", path.stem) or "doc"
-    out = ctx.workspace / "assets" / ".themes" / stem / theme
-    if out.is_dir():
-        for stale in out.iterdir():
-            if stale.is_file():
-                try:
-                    stale.unlink()
-                except OSError:
-                    pass
-    tmp = path.parent / (".cvstudio-theme" + path.suffix)
-    try:
-        tmp.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
-        apply_patches(tmp, list(patches or []) +
-                      [{"path": ["design", "theme"], "value": theme}], record=False)
-        result = render_file(tmp, out)
-    finally:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+    with _THEME_LOCK:
+        result = _draw(path, ".cvstudio-theme", text,
+                       ctx.workspace / "assets" / ".themes" / stem / theme, lambda r, _: r)
     pngs = result.get("png_pages") or []
     if not result.get("ok") or not pngs:
         return {"ok": False, "theme": theme}
-    stamp = int(time.time() * 1000)
     return {"ok": True, "theme": theme, "pages": result.get("pages"),
-            "png": f"/api/asset?path={rel(Path(pngs[0]))}&v={stamp}"}
+            "png": f"/api/asset?path={rel(Path(pngs[0]))}&v={int(time.time() * 1000)}"}
 
 
 def available_themes() -> list[str]:
@@ -832,3 +753,23 @@ def design_schema(theme: str) -> dict:
     return {"groups": groups, "themes": available_themes()}
 
 
+def _font_folder() -> Path | None:
+    try:
+        import rendercv_fonts
+        return Path(rendercv_fonts.__file__).resolve().parent
+    except Exception:
+        return None
+
+
+def options() -> dict:
+    """What a CV can be drawn with. The core serves the font files itself, for
+    the form's font picker to show each in its own letters."""
+    folder = _font_folder()
+    # Font Awesome is an icon set used for the contact-line glyphs, not a
+    # body typeface -- offering it in a font picker would only produce an
+    # unreadable CV.
+    names = sorted(d.name for d in folder.iterdir() if d.is_dir() and not d.name.startswith("_")
+                   and "awesome" not in d.name.lower()) if folder else []
+    return {"themes": available_themes(), "page_sizes": PAGE_SIZES,
+            "fonts": names or ["Source Sans 3", "Lato", "Open Sans", "Roboto", "EB Garamond"],
+            "font_folder": str(folder) if folder else None}

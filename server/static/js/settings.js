@@ -103,6 +103,10 @@ function fillSettings(){
   fillScans(); if(!SC.st) loadScans();
   const st=S.state||{}, base=location.origin, pr=prefs();
   $("#s-ws").textContent=st.workspace||"";
+  /* The app's own window has no address a script could reach (it is cvs:, or
+     cvs.localhost on Windows): only `dev.py` serves the API on a port. */
+  $('[data-s="api"]').hidden=!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)||
+    location.protocol!=="http:";
   $("#s-base").textContent=base;
   $("#s-spec").href=base+"/api/docs"+(st.api_token?"?token="+
     encodeURIComponent(st.api_token):"");
@@ -217,10 +221,7 @@ function fillSettings(){
     "curl -X POST "+base+"/api/render"+auth+" \\\n"+
     '  -H "Content-Type: application/json" \\\n'+
     "  -d '{\"path\":\"profile/my-cv.yaml\"}'";
-  $("#s-auth").textContent=st.api_token
-    ? "An X-API-Key header is required; the key is shown in the example below."
-    : "None needed. The server accepts local connections only. Start it with "+
-      "--token to require a key, or --host to expose it, which forces one.";
+  $("#s-auth").textContent="An X-API-Key header is required; the key is shown in the example below.";
 }
 
 /* ---- what a new version says about itself ------------------------------

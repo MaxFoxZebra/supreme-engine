@@ -17,8 +17,8 @@ before you report back.
   board itself (Lever, Greenhouse, Ashby, SmartRecruiters, or the job the page
   describes for search engines): the title, the full text and the location,
   exactly as published. Pass `company` and `company_website` (the company's
-  own domain, for the logo). Do not pass a title or a description of your
-  own when you have the link.
+  own domain, for the logo). `title` is only a label until the posting is
+  read: its own title replaces it. Leave `description` out.
 - **Never save a summary.** A web fetch often returns a summary of the page,
   not the page. If `add_job` says it could not read the posting
   (`posting_note`), try `read_posting` on the same link; if that fails too,
@@ -35,11 +35,11 @@ before you report back.
 
 ## 2. The CV
 
-1. `workspace_info` names the base CV. `list_cvs` gives each CV's `lang`;
+1. `workspace_info` names the base CV and gives each CV's `lang`;
    `read_job` gives the application's `language`. Copy the base CV in the
    posting's language: `create_cv(name="<company>-<role>", copy_from=<base>)`.
    If there is none in that language, copy the base and translate it
-   (`add_language`), or say you wrote it in the base's language.
+   (`translate_cv`), or say you wrote it in the base's language.
 2. `read_job` for the posting, `read_cv` for the copy. Pick out the
    posting's must-haves (stated as required, or repeated) from its
    nice-to-haves. Then tailor with `edit_cv_fields`. Tailoring is choosing,
@@ -113,8 +113,9 @@ Write what the application asks for, and say which in your report:
 
 The letter:
 
-1. `create_letter(job_id)`: it takes the letterhead from the CV.
-2. `write_letter`, in the posting's language: about 250 words (half a page),
+1. `write_letter(job_id)` without a body starts it, with the letterhead of the
+   CV, and attaches it. It returns the greeting, the closing and prompts.
+2. `write_letter` with the `body`, in the posting's language: about 250 words (half a page),
    never more than one page. Three short paragraphs:
    - why this company and this role, with something that could not be sent
      to another company: a problem the posting or the product implies, tied
@@ -134,7 +135,7 @@ The letter:
    do not have it, leave it out. Polish is cheap now that anyone can
    generate it; what still tells a reader something is the specific,
    checkable detail only this applicant could write.
-3. `render_cv` on the letter and look at it. `create_letter` attaches it.
+3. `render_cv` on the letter and look at it.
 
 ## 4. Report
 

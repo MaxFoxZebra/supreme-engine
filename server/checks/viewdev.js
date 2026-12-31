@@ -17,8 +17,7 @@
    itself does around a view (its frame chrome, its exact colours) is not
    here; check those in Claude with the connector pointed at this checkout. */
 const fs = require("fs"), os = require("os"), path = require("path"), http = require("http");
-const {execFileSync} = require("child_process");
-const {session, hostPage, browser, proxyCall, SERVER} = require("./viewhost");
+const {setUp, session, hostPage, browser, proxyCall, SERVER} = require("./viewhost");
 
 const argv = process.argv.slice(2);
 const opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
@@ -30,40 +29,21 @@ const STATS = "Job search (job_stats)", CARD = "An application (show_application
 const viewFor = p => fs.readFileSync([STATS, CARD, TODAY].includes(p) ? JOBS_VIEW : VIEW, "utf-8");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-function sampleWorkspace() {
-  /* The app's sample data: CVs in four languages, one of them two pages. */
-  /* Plus one CV long enough for two pages, which none of the sample's are:
-     the page break is what the view is for. */
-  const py = [
-    "import copy, studio",
-    "studio.open_sample(12)",
-    "ws = studio.WORKSPACE",
-    "src = sorted((ws / 'profile').glob('cv-*.yaml'))[0]",
-    "data = studio.yaml_rt.load(src.read_text(encoding='utf-8'))",
-    "xp = data['cv']['sections']['experience']",
-    "xp.extend(copy.deepcopy(list(xp)) + copy.deepcopy(list(xp)))",
-    "out = ws / 'profile' / 'preview-two-pages.yaml'",
-    "with open(out, 'w', encoding='utf-8') as f: studio.yaml_rt.dump(data, f)",
-    "print(ws)",
-  ].join("\n");
-  const out = execFileSync(process.env.PYTHON || "python", ["-c", py],
-    {cwd: SERVER, encoding: "utf-8", env: {...process.env, PYTHONIOENCODING: "utf-8"}});
-  return out.trim().split("\n").pop();
-}
-
 async function main() {
-  const workspace = opt("--workspace") || sampleWorkspace();
+  const workspace = opt("--workspace") ||
+    /* The sample data: CVs in four languages, and one long enough for two
+       pages, since the page break is what the view is for. */
+    setUp("--sample", "--long").ws;
   console.log("workspace  " + workspace);
   const c = await session(workspace, true);
-  /* One text block per document; letters too, which render as pages without
-     a block map. */
-  const listed = (await c.send("tools/call", {name: "list_cvs", arguments: {}})).result.content
-    .map(b => { try { return JSON.parse(b.text); } catch (e) { return null; } }).filter(Boolean);
-  const cvs = listed.filter(d => d.group === "My CVs").map(d => d.path)
+  /* Letters too, which render as pages without a block map. */
+  const about = (await c.send("tools/call", {name: "workspace_info", arguments: {}})).result.content[0].text;
+  const listed = JSON.parse(about).documents;
+  const cvs = listed.filter(d => !d.letter).map(d => d.path)
     .sort((a, b) => (b.includes("preview-two-pages") ? 1 : 0) - (a.includes("preview-two-pages") ? 1 : 0) ||
                     (a.includes("cv-monzo") ? 1 : 0) - (b.includes("cv-monzo") ? 1 : 0))
     .slice(0, +(opt("--max") || 6))
-    .concat(listed.filter(d => d.group === "Cover letters").map(d => d.path).slice(0, 1));
+    .concat(listed.filter(d => d.letter).map(d => d.path).slice(0, 1));
   const results = {};
   async function render(p) {
     const r = (await c.send("tools/call", {name: "render_cv", arguments: {path: p}})).result;
@@ -108,7 +88,7 @@ async function main() {
       const a = (await c.send("tools/call", {name: "add_job", arguments: {company: "Doctolib", title: "Platform Engineer",
         source: "LinkedIn"}})).result;
       const id = (JSON.stringify(a).match(/[0-9a-f]{32}/) || [])[0];
-      await c.send("tools/call", {name: "set_job_status", arguments: {job_id: id, status: "applied"}});
+      await c.send("tools/call", {name: "set_job_status", arguments: {job_id: id, status: "applied", confirmed: true}});
       const past = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
       await c.send("tools/call", {name: "update_job_tracking", arguments: {job_id: id, followup_date: past}});
     }

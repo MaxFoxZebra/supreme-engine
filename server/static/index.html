@@ -95,12 +95,12 @@ const API_TOKEN=__API_TOKEN__;
   <!-- Says, on every screen, that none of what is showing is yours. -->
   <button class="samp-pill" id="samp-pill" hidden title="Back to your own workspace">
     <i aria-hidden="true"></i>Sample data<b>Back to my workspace</b></button>
-  <!-- The assistant: the Claude Code the user installed and signed in to
-       themselves, answering inside the app (studio_core/assistant.py). Shown
-       only where the server has it, which released builds do not. -->
-  <button class="cbtn asst-btn" id="btn-asst" hidden title="Assistant, powered by Claude"
+  <!-- The assistant: the user's own Claude Code or ChatGPT plan, answering
+       inside the app (src-tauri/crates/app/src/assistant). Shown only where
+       the app has it, which released builds do not. -->
+  <button class="cbtn asst-btn" id="btn-asst" hidden title="Assistant"
     aria-label="Assistant" aria-expanded="false" aria-controls="asst"><svg width="13" height="13"
-    viewBox="0 0 24 24" aria-hidden="true"><use href="#claude-mark"/></svg><span>Assistant</span></button>
+    viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Assistant</span></button>
   <button class="cbtn ai" id="btn-ai" title="AI clients" aria-label="AI clients">
     <span class="aic" data-client="claude" data-state="unknown"><svg width="13"
       height="13" viewBox="0 0 24 24" aria-hidden="true"
@@ -506,8 +506,8 @@ const API_TOKEN=__API_TOKEN__;
 <div id="toasts" aria-live="polite"></div>
 <aside class="asst" id="asst" hidden aria-label="Assistant">
   <div class="asst-head">
-    <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><use href="#claude-mark"/></svg>
-    <b>Assistant</b><span class="asst-by">powered by Claude</span><span class="grow"></span>
+    <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+    <b>Assistant</b><span class="asst-by" id="asst-by"></span><span class="grow"></span>
     <button type="button" class="obtn" id="asst-new" hidden>New conversation</button>
     <button type="button" class="obtn icon" id="asst-close" aria-label="Close the assistant"
       title="Close the assistant"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"
@@ -518,6 +518,7 @@ const API_TOKEN=__API_TOKEN__;
     <textarea id="asst-in" rows="3" maxlength="8000" aria-label="Message"
       placeholder="Ask about your CV or your applications"></textarea>
     <div class="asst-row"><span class="asst-note" id="asst-note"></span><span class="grow"></span>
+      <select id="asst-model" aria-label="Model" hidden></select>
       <button type="button" class="obtn" id="asst-stop" hidden>Stop</button>
       <button type="submit" class="pbtn" id="asst-send">Send</button></div>
   </form>
@@ -769,16 +770,18 @@ const API_TOKEN=__API_TOKEN__;
             <p>Changes single fields, and keeps the comments you wrote</p></div>
           <div class="tool"><span class="n">create_cv</span>
             <p>A new CV or cover letter, or a copy to tailor for one application</p></div>
-          <div class="tool"><span class="n">read_cv &nbsp;list_cvs</span>
-            <p>Reads the YAML, lists what is in the workspace</p></div>
+          <div class="tool"><span class="n">read_cv</span>
+            <p>Reads a CV or a letter as it is written</p></div>
           <div class="tool"><span class="n">write_cv</span>
             <p>Replaces a whole file. Blunt, and it drops comments</p></div>
           <div class="tool"><span class="n">ats_check</span>
             <p>Reads the PDF the way an ATS does, and which of the posting's keywords it uses</p></div>
-          <div class="tool"><span class="n">design_options</span>
-            <p>Themes, typefaces and page sizes it may choose from</p></div>
+          <div class="tool"><span class="n">write_letter</span>
+            <p>Starts an application's cover letter, and writes it</p></div>
+          <div class="tool"><span class="n">translate_cv</span>
+            <p>Translates a CV, and keeps the translation up to date</p></div>
           <div class="tool"><span class="n">workspace_info</span>
-            <p>Where the workspace is and what is in it</p></div>
+            <p>Your CVs and letters, which is the base, and the themes to choose from</p></div>
         </div>
 
         <p class="sp-sub">And your applications</p>
@@ -792,14 +795,10 @@ const API_TOKEN=__API_TOKEN__;
             <p>Interview times, follow-up dates, who is writing to you</p></div>
           <div class="tool"><span class="n">find_job &nbsp;list_jobs &nbsp;read_job</span>
             <p>Reads applications, and works out which one a message is about</p></div>
-          <div class="tool"><span class="n">job_alerts</span>
-            <p>The same list as Attention in the Applications view, read out loud</p></div>
-          <div class="tool"><span class="n">calendar</span>
-            <p>Interviews and follow-ups ahead, and an .ics file, so it can put them in your calendar</p></div>
+          <div class="tool"><span class="n">today</span>
+            <p>What needs you now, and the interviews and follow-ups ahead</p></div>
           <div class="tool"><span class="n">add_job</span>
             <p>Adds one from a posting you paste, and refuses likely duplicates</p></div>
-          <div class="tool"><span class="n">set_company_logo</span>
-            <p>Points every application at one company to the same logo</p></div>
         </div>
         <div class="caveat"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" style="flex:none;margin-top:1px"
@@ -814,9 +813,9 @@ const API_TOKEN=__API_TOKEN__;
             over notes you typed: it only ever appends a dated line. Those are not
             promises, they are missing parameters.</p>
           <p><b>A status change is permanent.</b> It appends to the history the funnel
-            is drawn from, and there is no undo here either. The model is told to show
-            you every change and wait, but that one is a rule in prose rather than a
-            lock in the code.</p>
+            is drawn from, and there is no undo here either. It needs your yes
+            first: CV Studio asks you itself where your AI client can show a question,
+            and elsewhere it takes the model's word that you agreed.</p>
           <p><b>Nothing here reaches your mail or your calendar.</b> This app makes no
             network calls at all. Those come through your AI client's own connectors,
             they are only ever read, and nothing is written back to them, which is also

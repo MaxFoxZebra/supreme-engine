@@ -1,6 +1,6 @@
 /* Core state, i18n bridge, preferences, DOM/API helpers, and formatters. */
-/* The interface. Served as /static/app.js at the end of the page (INDEX_HTML
-   in studio.py), after i18n.js and worldmap.js; API_TOKEN and the
+/* The interface. Served as /static/app.js at the end of the page (see
+   pages.rs), after i18n.js and worldmap.js; API_TOKEN and the
    preferences are set by the page's first, inline script. */
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -36,18 +36,23 @@ function t(s,v){
   if(v) r=r.replace(/\{(\w+)\}/g,(m,k)=>v[k]??m);
   return plur(r);
 }
+/* What a pattern wrote is not run through the patterns again: one that
+   matched its own French would write a change the watcher sees, forever. */
+const I18N_WRITTEN=new Set();
 function trString(str){
   if(!I18N_D) return null;
   const key=str.replace(/\s+/g," ").trim();
   if(!key||key.length>600) return null;
-  let out=I18N_D[key];
-  if(out==null) for(const [re,rep] of I18N_P){ if(re.test(key)){ out=key.replace(re,rep); break } }
+  let out=I18N_D[key], byPattern=false;
+  if(out==null&&!I18N_WRITTEN.has(key))
+    for(const [re,rep] of I18N_P){ if(re.test(key)){ out=key.replace(re,rep); byPattern=true; break } }
   if(out==null||out===key) return null;
   /* A pattern can turn "1 page" into "1 page(s)", which plur turns back into
      "1 page": writing that would be a change of nothing, which the watcher
      sees as a change, forever. */
   out=plur(out);
   if(out===key) return null;
+  if(byPattern) I18N_WRITTEN.add(out.replace(/\s+/g," ").trim());
   const lead=str.match(/^\s*/)[0], trail=str.match(/\s*$/)[0];
   return lead+out+trail;
 }

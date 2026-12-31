@@ -1,0 +1,85 @@
+# Your CV. Every field here is editable in the Form tab.
+# One YAML rule worth knowing: if a line of text contains a colon followed by a
+# space, wrap it in a `>-` block (like the summary below) or the file won't parse.
+cv:
+  name: Your Name
+  headline: Your Role
+  location: City, Country
+  email: you@example.com
+  phone: "+33-6-12-34-56-78"
+  social_networks:
+    - network: LinkedIn
+      username: your-handle
+
+  sections:
+    summary:
+      - >-
+        One or two sentences on what you do and what you are good at. Lead with
+        evidence rather than adjectives.
+
+    experience:
+      - company: Company Name
+        position: Your Title
+        location: City, Country
+        start_date: 2022-01
+        end_date: present
+        highlights:
+          - What you achieved, with its real number or a scope you can count
+          - What you actually changed, rather than what you were responsible for
+
+    education:
+      - institution: University
+        area: Field of Study
+        degree: MSc
+        location: City, Country
+        start_date: 2016-09
+        end_date: 2021-06
+
+    skills:
+      - label: Core
+        details: Skill, Skill, Skill
+
+design:
+  theme: engineeringclassic
+  page:
+    size: a4
+    top_margin: 1.6cm
+    bottom_margin: 1.6cm
+    left_margin: 1.6cm
+    right_margin: 1.6cm
+    show_footer: false
+    # RenderCV prints "Last updated in <month> <year>" at the top right of
+    # page one. It dates the document rather than the work, and a CV that
+    # announces it was last touched four months ago is answering a question
+    # nobody asked.
+    show_top_note: false
+  colors:
+    name: rgb(0, 0, 0)
+    section_titles: rgb(0, 0, 0)
+    headline: rgb(70, 70, 70)
+    connections: rgb(70, 70, 70)
+    links: rgb(0, 60, 120)
+  # Set for applicant tracking systems: contact details as plain text rather
+  # than icon glyphs, the full profile links, and the phone with its country
+  # code. Design turns any of them back.
+  header:
+    connections:
+      show_icons: false
+      display_urls_instead_of_usernames: true
+      phone_number_format: international
+  # The dates stand on their own; "4 years 7 months" under each one is
+  # arithmetic the reader does not need, and an ATS reads it as text.
+  sections:
+    show_time_spans_in: []
+  typography:
+    line_spacing: 0.6em
+    alignment: left
+    font_family:
+      body: Source Sans 3
+      name: Source Sans 3
+
+locale:
+  language: english
+
+settings:
+  current_date: today

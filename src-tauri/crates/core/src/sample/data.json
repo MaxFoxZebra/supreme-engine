@@ -1,0 +1,286 @@
+{
+  "companies": [
+    {"name": "Dailymotion", "city": "Paris", "language": "fr"},
+    {"name": "Brevo", "city": "Paris", "language": "fr"},
+    {"name": "Qwant", "city": "Paris", "language": "fr"},
+    {"name": "Datadog", "city": "Paris", "language": "en"},
+    {"name": "Deliveroo", "city": "London", "language": "en"},
+    {"name": "Mistral AI", "city": "Paris", "language": "en"},
+    {"name": "Revolut", "city": "London", "language": "en"},
+    {"name": "SNCF", "city": "Paris", "language": "fr"},
+    {"name": "Airbus", "city": "Toulouse", "language": "fr"},
+    {"name": "Figma", "city": "London", "language": "en"},
+    {"name": "Algolia", "city": "Paris", "language": "en"},
+    {"name": "Adyen", "city": "Amsterdam", "language": "en"},
+    {"name": "Wise", "city": "London", "language": "en"},
+    {"name": "Deezer", "city": "Paris", "language": "fr"},
+    {"name": "Ubisoft", "city": "Lyon", "language": "fr"},
+    {"name": "N26", "city": "Berlin", "language": "en"},
+    {"name": "Malt", "city": "Lyon", "language": "fr"},
+    {"name": "Personio", "city": "Munich", "language": "en"},
+    {"name": "Aircall", "city": "Paris", "language": "en"},
+    {"name": "Lydia", "city": "Paris", "language": "fr"},
+    {"name": "Klarna", "city": "Stockholm", "language": "en"},
+    {"name": "Dataiku", "city": "Paris", "language": "en"},
+    {"name": "Renault", "city": "Paris", "language": "fr"},
+    {"name": "Vinted", "city": "Remote", "language": "en"},
+    {"name": "Booking.com", "city": "Amsterdam", "language": "en"},
+    {"name": "Zalando", "city": "Berlin", "language": "en"},
+    {"name": "Stripe", "city": "London", "language": "en"},
+    {"name": "GitLab", "city": "Remote", "language": "en"},
+    {"name": "Scaleway", "city": "Paris", "language": "fr"},
+    {"name": "OVHcloud", "city": "Lyon", "language": "fr"},
+    {"name": "Hugging Face", "city": "Remote", "language": "en"},
+    {"name": "Shopify", "city": "Remote", "language": "en"},
+    {"name": "Monzo", "city": "London", "language": "en"},
+    {"name": "Spotify", "city": "Stockholm", "language": "en"},
+    {"name": "Cloudflare", "city": "Lisbon", "language": "en"},
+    {"name": "Typeform", "city": "Barcelona", "language": "es"},
+    {"name": "Glovo", "city": "Barcelona", "language": "es"},
+    {"name": "Movistar", "city": "Madrid", "language": "es"},
+    {"name": "Nubank", "city": "São Paulo", "language": "pt"},
+    {"name": "iFood", "city": "São Paulo", "language": "pt"},
+    {"name": "VTEX", "city": "Rio de Janeiro", "language": "pt"}
+  ],
+  "zones": {
+    "London": "Europe/London",
+    "Amsterdam": "Europe/Amsterdam",
+    "Berlin": "Europe/Berlin",
+    "Munich": "Europe/Berlin",
+    "Madrid": "Europe/Madrid",
+    "Barcelona": "Europe/Madrid",
+    "São Paulo": "America/Sao_Paulo",
+    "Rio de Janeiro": "America/Sao_Paulo",
+    "Stockholm": "Europe/Stockholm",
+    "Lisbon": "Europe/Lisbon"
+  },
+  "titles": [
+    "Platform Engineer",
+    "Senior Backend Engineer",
+    "Staff Engineer",
+    "Site Reliability Engineer",
+    "Infrastructure Engineer",
+    "Backend Engineer (Go)",
+    "DevOps Lead",
+    "Senior Platform Engineer"
+  ],
+  "sources": [
+    {"name": "LinkedIn", "weight": 9, "interview_odds": 0.16},
+    {"name": "Welcome to the Jungle", "weight": 6, "interview_odds": 0.28},
+    {"name": "Indeed", "weight": 4, "interview_odds": 0.07},
+    {"name": "Glassdoor", "weight": 2, "interview_odds": 0.15},
+    {"name": "Company’s careers page", "weight": 4, "interview_odds": 0.3},
+    {"name": "Referral", "weight": 3, "interview_odds": 0.6},
+    {"name": "Recruiter", "weight": 3, "interview_odds": 0.5}
+  ],
+  "notes": [
+    "Spoke to the hiring manager, Claire. Team of six, mostly Go.",
+    "Recruiter said the process is three rounds: screen, system design, team fit.",
+    "They asked about on-call load twice. Prepare numbers from Northwind.",
+    "Salary band confirmed on the first call.",
+    "Referred by Julien from INSA."
+  ],
+  "first_names": {
+    "en": ["Emma", "James", "Priya", "Oliver", "Chloe", "Daniel", "Aisha", "Lucas", "Hannah", "Noah"],
+    "fr": [
+      "Camille",
+      "Julien",
+      "Léa",
+      "Thomas",
+      "Manon",
+      "Nicolas",
+      "Inès",
+      "Antoine",
+      "Sarah",
+      "Hugo"
+    ],
+    "es": [
+      "Lucía",
+      "Javier",
+      "Carmen",
+      "Pablo",
+      "Marta",
+      "Diego",
+      "Elena",
+      "Sergio",
+      "Paula",
+      "Álvaro"
+    ],
+    "pt": [
+      "Ana",
+      "João",
+      "Beatriz",
+      "Pedro",
+      "Larissa",
+      "Gabriel",
+      "Juliana",
+      "Mateus",
+      "Camila",
+      "Felipe"
+    ]
+  },
+  "last_names": {
+    "en": [
+      "Walker",
+      "Patel",
+      "Nguyen",
+      "Berg",
+      "Schmidt",
+      "Kowalski",
+      "Jansen",
+      "Murphy",
+      "Lindqvist",
+      "Costa"
+    ],
+    "fr": [
+      "Martin",
+      "Bernard",
+      "Dubois",
+      "Lefèvre",
+      "Moreau",
+      "Garnier",
+      "Rousseau",
+      "Fontaine",
+      "Chevalier",
+      "Lambert"
+    ],
+    "es": [
+      "García",
+      "Fernández",
+      "López",
+      "Martínez",
+      "Sánchez",
+      "Romero",
+      "Navarro",
+      "Torres",
+      "Ruiz",
+      "Castro"
+    ],
+    "pt": [
+      "Silva",
+      "Santos",
+      "Oliveira",
+      "Pereira",
+      "Almeida",
+      "Carvalho",
+      "Ribeiro",
+      "Gomes",
+      "Barbosa",
+      "Rocha"
+    ]
+  },
+  "scans": [
+    {
+      "scan": "Platform roles, Paris & remote",
+      "company": "Scaleway",
+      "role": "Infrastructure Engineer, GPU Cloud",
+      "location": "Paris",
+      "days_ago": 2,
+      "top_pick": true,
+      "why": "Moving 140 services to Kubernetes at Northwind is the work this team does for its customers.",
+      "ratings": [5, 4, 4, 4, 5]
+    },
+    {
+      "scan": "Platform roles, Paris & remote",
+      "company": "Datadog",
+      "role": "Senior SRE, Observability",
+      "location": "Paris (hybrid)",
+      "days_ago": 1,
+      "top_pick": false,
+      "why": "The incident review practice that took pages from 14 to 3 a week is what this role is about.",
+      "ratings": [4, 4, 3, 3, 4]
+    },
+    {
+      "scan": "Platform roles, Paris & remote",
+      "company": "Hugging Face",
+      "role": "Cloud Infrastructure Engineer",
+      "location": "Remote (EU)",
+      "days_ago": 5,
+      "top_pick": false,
+      "why": "Remote in the EU, with Terraform and Go, and the 31% cut in cloud cost to talk about.",
+      "ratings": [3, 4, 4, 2, 4]
+    },
+    {
+      "scan": "Lyon & Grenoble",
+      "company": "OVHcloud",
+      "role": "Kubernetes Platform Lead",
+      "location": "Lyon",
+      "days_ago": 3,
+      "top_pick": true,
+      "why": "In Lyon, and the internal deploy pipeline used by 60 engineers is the platform this lead would own.",
+      "ratings": [5, 5, 4, 4, 5]
+    },
+    {
+      "scan": "Lyon & Grenoble",
+      "company": "Malt",
+      "role": "Principal Engineer, Developer Platform",
+      "location": "Lyon",
+      "days_ago": 6,
+      "top_pick": false,
+      "why": "A developer platform for product teams: the line your CV's summary opens with.",
+      "ratings": [3, 2, 3, 3, 4]
+    }
+  ],
+  "match": {
+    "why": {
+      "requirements": [
+        "Every must-have is on the CV, Kubernetes at scale first.",
+        "Most must-haves are there; on-call for payments is not.",
+        "Several must-haves have nothing on the CV behind them."
+      ],
+      "experience": [
+        "Nine years, four of them doing exactly this job.",
+        "The years are there; the leadership asked for is thinner.",
+        "They want more seniority than the CV shows."
+      ],
+      "skills": [
+        "Kubernetes, Terraform and Go, all named in the posting.",
+        "The core tools match; their observability stack does not appear.",
+        "Few of the tools they name appear on the CV."
+      ],
+      "domain": [
+        "Logistics platforms at the same scale as theirs.",
+        "Infrastructure, but not their industry.",
+        "A different industry and a different kind of customer."
+      ],
+      "practical": [
+        "Paris or remote in the EU, English and French.",
+        "Hybrid, three days a week in the office.",
+        "Relocation needed, and a language the CV does not list."
+      ]
+    },
+    "summaries": [
+      "A close fit: the migration and on-call work on the CV is the job, nearly line for line.",
+      "A good fit on the platform work, with a gap in the observability tooling to cover in a letter.",
+      "The core of the job is there; the seniority and the domain are the stretch.",
+      "More of a stretch: half of what they ask for has nothing on the CV behind it."
+    ],
+    "strengths": [
+      "140 services moved to Kubernetes with no downtime",
+      "Deploys cut from three hours to eleven minutes",
+      "The incident review practice: pages from 14 to 3 a week",
+      "31% cut in cloud cost",
+      "Terraform and Go, both asked for"
+    ],
+    "gaps": [
+      "No payments or PCI work on the CV",
+      "Their observability stack (Prometheus, Grafana) is not named",
+      "No people management",
+      "No GPU or ML infrastructure"
+    ]
+  },
+  "translations": {
+    "fr": {
+      "headline": "Ingénieur plateforme senior",
+      "summary": "Ingénieur plateforme depuis neuf ans, je construis l'infrastructure sur laquelle les équipes produit livrent. J'aime les déploiements sans surprise et les astreintes que personne ne redoute."
+    },
+    "es": {
+      "headline": "Ingeniero de plataforma sénior",
+      "summary": "Ingeniero de plataforma con nueve años construyendo la infraestructura sobre la que despliegan los equipos de producto. Me gustan los despliegues aburridos y las guardias que nadie teme."
+    },
+    "pt": {
+      "headline": "Engenheiro de plataforma sênior",
+      "summary": "Engenheiro de plataforma há nove anos, construindo a infraestrutura em que os times de produto fazem deploy. Gosto de deploys sem surpresa e de plantões que ninguém teme."
+    }
+  }
+}

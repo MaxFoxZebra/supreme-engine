@@ -363,7 +363,7 @@ main{flex:1;min-height:0;display:flex;background:var(--app)}
    dialogs, which open from it or on top of it. */
 .cbtn.asst-btn{display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:16px}
 .cbtn.asst-btn[hidden]{display:none}
-.cbtn.asst-btn svg{color:#D97757}
+.cbtn.asst-btn svg{color:var(--acc);fill:currentColor}
 .cbtn.asst-btn[aria-expanded=true]{background:var(--c600);border-color:var(--c-hover);color:#fff}
 .asst{position:fixed;top:64px;right:12px;bottom:12px;width:400px;max-width:calc(100% - 24px);
   z-index:40;display:flex;flex-direction:column;background:var(--app);border:1px solid var(--rule);
@@ -373,7 +373,7 @@ main{flex:1;min-height:0;display:flex;background:var(--app)}
 .asst[hidden]{display:none}
 .asst-head{display:flex;align-items:center;gap:8px;padding:11px 12px 11px 15px;
   border-bottom:1px solid var(--rule);font-size:13.5px}
-.asst-head svg{color:#D97757;flex:none}
+.asst-head>svg{color:var(--acc);fill:currentColor;flex:none}
 .asst-head b,.asst-by,.asst-head .obtn{white-space:nowrap}
 .asst-by{font-size:11.5px;color:var(--t500);overflow:hidden;text-overflow:ellipsis;min-width:0}
 .asst-body{flex:1;min-height:0;overflow-y:auto;padding:14px 15px;display:flex;flex-direction:column;
@@ -407,4 +407,12 @@ main{flex:1;min-height:0;display:flex;background:var(--app)}
   padding:8px 10px;border:1px solid var(--bd-field);border-radius:8px;background:var(--field);color:var(--t900)}
 .asst-row{display:flex;align-items:center;gap:8px}
 .asst-note{font-size:11px;color:var(--t500)}
+.asst-note a,.asst-link,.asst-err a{color:var(--acc-text)}
+.asst-link{border:0;padding:0;background:none;font:inherit;text-decoration:underline;cursor:pointer}
+.asst-who{align-self:stretch;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:12px 13px;
+  border:1px solid var(--bd-field);border-radius:10px}
+.asst-who span,.asst-who p{flex-basis:100%;font-size:12.5px;color:var(--t600)}
+#asst-model{max-width:120px;font:inherit;font-size:11.5px;padding:3px 5px;color:var(--t700);background:var(--field);
+  border:1px solid var(--bd-field);border-radius:6px}
+#asst-model[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){.asst,.asst-tool.run i{animation:none}}

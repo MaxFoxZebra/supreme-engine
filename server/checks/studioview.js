@@ -7,8 +7,8 @@
    all: the view should frame CV Studio's own page, served by a copy of the
    server the connector started, and ask to sit beside the chat. Needs Chrome
    on port 9333 (CI starts one) or CHROME=, and python (PYTHON= to choose). */
-const fs = require("fs"), os = require("os"), path = require("path");
-const {session, hostPage, browser, proxyCall} = require("./viewhost");
+const fs = require("fs"), path = require("path");
+const {setUp, session, hostPage, browser, proxyCall} = require("./viewhost");
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
@@ -18,7 +18,7 @@ const check = (name, ok, detail = "") => {
 };
 
 async function main() {
-  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "studio-ws-"));
+  const {ws} = setUp();
   console.log("The connector");
   const c = await session(ws, true);
   const tools = (await c.send("tools/list", {})).result.tools;

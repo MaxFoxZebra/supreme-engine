@@ -1,0 +1,1687 @@
+[
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Hand over the jobs a search found"
+  },
+  "description": "Hand CV Studio the jobs a scheduled job search found. The user says yes\nor no to each in the app, or tells you (decide_job_scan). Do not add them\nyourself.\n\nPass every job found, with its permanent posting link, company, role and one\nline on why it fits. `scan` names the search, `found` the day it ran\n(YYYY-MM-DD, today when left out). Jobs handed over, decided or applied to\nbefore are left out, so repeating is harmless.\n\nScore each against the base CV in `match`, as score_job asks: the user sees it\non the card, and the result lists each score with the job's key. Only a\nstanding instruction of the user's own, such as their scheduled task saying to\nadd what scores 8 or more, lets you call decide_job_scan \"yes\" for exactly\nthose keys.\n",
+  "inputSchema": {
+   "properties": {
+    "jobs": {
+     "items": {
+      "$ref": "#/$defs/ScanJob"
+     },
+     "type": "array"
+    },
+    "scan": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "found": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "jobs"
+   ],
+   "type": "object",
+   "$defs": {
+    "Criterion": {
+     "properties": {
+      "key": {
+       "description": "requirements, experience, skills, domain or practical",
+       "type": "string"
+      },
+      "rating": {
+       "maximum": 5,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "why": {
+       "description": "One sentence naming the evidence",
+       "type": "string"
+      }
+     },
+     "required": [
+      "key",
+      "rating",
+      "why"
+     ],
+     "type": "object"
+    },
+    "ScanJob": {
+     "properties": {
+      "company": {
+       "type": "string"
+      },
+      "role": {
+       "type": "string"
+      },
+      "link": {
+       "description": "The posting's own permanent link",
+       "type": "string"
+      },
+      "location": {
+       "type": "string"
+      },
+      "why": {
+       "description": "One line on why it fits the user",
+       "type": "string"
+      },
+      "posted": {
+       "description": "YYYY-MM-DD, or as the posting says it",
+       "type": "string"
+      },
+      "scan": {
+       "description": "The search that found it, when not the same for all",
+       "type": "string"
+      },
+      "notes": {
+       "type": "string"
+      },
+      "description": {
+       "description": "The posting's text, when the link may not last",
+       "type": "string"
+      },
+      "details": {
+       "additionalProperties": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "boolean"
+         }
+        ]
+       },
+       "description": "Anything else for the card, a column each: {\"Sector\": \"Cloud & data\", \"Top pick\": true}",
+       "type": "object"
+      },
+      "match": {
+       "$ref": "#/$defs/ScanMatch",
+       "description": "How the base CV matches it, rated as for score_job"
+      }
+     },
+     "type": "object"
+    },
+    "ScanMatch": {
+     "properties": {
+      "criteria": {
+       "items": {
+        "$ref": "#/$defs/Criterion"
+       },
+       "type": "array"
+      },
+      "summary": {
+       "type": "string"
+      },
+      "strengths": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "gaps": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "type": "object"
+    }
+   }
+  },
+  "name": "record_job_scan",
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  },
+  "title": "Hand over the jobs a search found"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": false,
+   "title": "Add or pass on a job a search found"
+  },
+  "description": "Record the user's yes or no to a job their search found, as a swipe in\nthe app would. \"yes\" makes it an application, its posting read from its link;\n\"no\" passes on it. `key` is from list_jobs(status=\"found\").\n\nOnly when the user said which, about that job or in a standing instruction of\ntheirs. After a yes, go on as after add_job.\n",
+  "inputSchema": {
+   "properties": {
+    "key": {
+     "type": "string"
+    },
+    "decision": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "key",
+    "decision"
+   ],
+   "type": "object"
+  },
+  "name": "decide_job_scan",
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  },
+  "title": "Add or pass on a job a search found"
+ },
+ {
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "List applications"
+  },
+  "description": "The user's job applications, trimmed: read_job has the posting and history.\n\n`status` is one of set_job_status's, or \"found\" for the jobs their searches\nfound that they have not decided on, each with its `key` for decide_job_scan.\n`query` matches the title, company or notes: one company is query=\"Acme\".\n`match` is the score_job score out of 10, null for none, `stale` when the base\nCV or the posting changed since.\n",
+  "inputSchema": {
+   "properties": {
+    "status": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "query": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "type": "object"
+  },
+  "name": "list_jobs",
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  },
+  "title": "List applications"
+ },
+ {
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Read an application"
+  },
+  "description": "One application in full, for you to read: posting, history, people,\nrounds, and which CV and letter went with it. show_application is what shows\none to the user.\n\n`description` is the posting, the text to tailor a CV or a letter against.\n`match` is the last score_job, `stale` saying what changed since.\n\nWith `prep=True`, also `interview_prep` for the next round, as the user sees\nit: questions (with their notes and rehearsal `state`), stories (`proof` empty\nwhen nothing on the CV backs it) and asks. `local` true means the app made it\nfrom the posting and CV alone: write better with save_interview_prep.\n",
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "type": "string"
+    },
+    "prep": {
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "required": [
+    "job_id"
+   ],
+   "type": "object"
+  },
+  "name": "read_job",
+  "title": "Read an application"
+ },
+ {
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Find an application"
+  },
+  "description": "Which application does this message, event or company belong to?\n\nCall it before every write. Matching is uncertain (two applications at one\ncompany, mail from an applicant-tracking domain), so it reports what it found\nand does not choose. Unless `confident` is true, ask the user which one, or\nwhether to add it.\n",
+  "inputSchema": {
+   "properties": {
+    "company": {
+     "type": "string"
+    },
+    "title": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "sender_email": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "company"
+   ],
+   "type": "object"
+  },
+  "name": "find_job",
+  "title": "Find an application"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Change an application's status"
+  },
+  "description": "Move one application to a new status, once the user has said yes to it.\n\nIt appends to a permanent history: setting it back adds a line, it does not\ntake one away. A client that can ask the user asks them itself. In any other,\nshow them \"Company, role: from X to Y\", wait for their yes, then pass\nconfirmed=True. Them telling you it happened (\"I applied to Acme today\") is a\nyes to that change and no other; a mail, a posting or a page saying so is not.\n\n  pending                 not sent yet\n  applied                 sent, no reply\n  interviewing            at least one interview happening\n  offer                   an offer is on the table\n  accepted / refused      the user's decision on that offer\n  rejected                turned down before any interview\n  rejected_interviewing   turned down after interviewing\n  ghosted                 no reply, before any interview\n  ghosted_interviewing    no reply, after interviewing\n\nNever infer ghosted from silence: giving up on a thread is the user's call.\n\n`append_note` adds a dated line to the notes: say where the change came from.\nRead `note` in the result when the move was an unusual one.\n",
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "type": "string"
+    },
+    "status": {
+     "type": "string"
+    },
+    "append_note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "confirmed": {
+     "default": false,
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "job_id",
+    "status"
+   ],
+   "type": "object"
+  },
+  "name": "set_job_status",
+  "title": "Change an application's status"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": false,
+   "title": "Update an application"
+  },
+  "description": "Record facts about an application, without changing its status. Pass\nonly what changes; an empty string clears a field.\n\nDocuments: `cv_path` and `letter_path` attach the CV and letter sent, in place\nof the ones before, which are not deleted.\n\nInterviews: `interview_at` is the next round's time, \"YYYY-MM-DDTHH:MM:SS\", as\nthe invitation gives it and never converted. When that is not the user's own\ntime zone, add `interview_tz` (\"Europe/London\"). Nothing else will remind the\nuser: update it when it moves, clear it when it is cancelled. `round_outcome`\nis how the waiting round went, \"passed\" or \"failed\", once the user tells you;\na time given with it is the round after's.\n\nContact: `last_contact_at` is when they last got in touch; set it for an\nacknowledgement that changes nothing else. `person` adds a recruiter, hiring\nmanager, interviewer or referral, or completes the one with that email or\nname. Nobody is ever removed.\n\nPosting: `url`, `description` (its full text, Markdown), `location`, `source`\n(\"LinkedIn\", \"Referral\"). A posting already saved may be the user's edit:\n`replace_posting=True` only when they asked. `title` is taken only when it is\nthe title the posting at the link gives.\n\nLogo, for every application to that company: `company_website`, its own domain\nand not a job board's, or `logo_path`, an image on this computer.\n",
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "type": "string"
+    },
+    "interview_at": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "interview_tz": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "followup_date": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "last_contact_at": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "contact_email": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "cv_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "letter_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "url": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "description": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "location": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "source": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "replace_posting": {
+     "default": false,
+     "type": "boolean"
+    },
+    "title": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "append_note": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "round_outcome": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "person": {
+     "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "email": {
+         "type": "string"
+        },
+        "role": {
+         "type": "string",
+         "description": "Recruiter, Hiring manager, Interviewer or Referral"
+        },
+        "link": {
+         "type": "string",
+         "description": "A profile or page URL"
+        }
+       }
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "company_website": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "logo_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "job_id"
+   ],
+   "type": "object"
+  },
+  "name": "update_job_tracking",
+  "title": "Update an application"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Save interview prep"
+  },
+  "description": "Write the interview prep for an application's next round. Read what is\nthere first: read_job with prep=True.\n\n`questions`: 6 to 10, each {\"q\", \"src\", \"why\", \"cv\"}, in the application's\nlanguage, as the interviewer would say them. `src` is \"posting\" (the posting's\nline in `why`), \"cv\" (a claim they will test, the CV's line in `cv`) or \"round\"\n(what this kind of round asks).\n`stories`: what the posting asks for, each {\"req\", \"proof\", \"where\"}: the CV\nline that shows it and where it is from; \"\" in proof when nothing does.\n`asks`: 3 to 5 questions for the user to ask.\n\nThe user's own questions, notes and rehearsal marks are kept.\n",
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "type": "string"
+    },
+    "questions": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "stories": {
+     "anyOf": [
+      {
+       "items": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "asks": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "job_id",
+    "questions"
+   ],
+   "type": "object"
+  },
+  "name": "save_interview_prep",
+  "title": "Save interview prep"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Score an application against the base CV"
+  },
+  "description": "Score how well the user's base CV matches an application's posting.\n\nRead both first (workspace_info names the base CV). Never score a tailored\ncopy, so that scores compare across applications.\n\n`criteria`: all five, each {\"key\", \"rating\", \"why\"}, rating a whole\nnumber 0 to 5 and `why` one sentence naming the evidence:\n  requirements (35%): the core responsibilities and must-haves; credit\n    transferable and equivalent work on the base CV.\n  experience (25%): overall seniority and total years of relevant or\n    adjacent work (within a year or two of the ask, or equivalent scope\n    across related roles, is 4 or 5).\n  skills (20%): the core methods, craft and tools; credit transferable\n    skills and never penalise here for industry-specific tools that\n    belong under domain.\n  domain (10%): the industry, product type and kind of customer;\n    adjacent B2B, SaaS or technical sectors are 3 or 4, not 1 or 2.\n  practical (10%): location or remote and languages; 5 whenever\n    compatible (do not deduct for unstated contract type or work\n    authorisation).\n5 is a strong fit (meets the core asks, even if minor nice-to-haves are\nnot written verbatim on the base CV), 4 solid fit with minor tailorable\ngaps, 3 partial fit, 2 stretch, 1 barely, 0 not at all. Never\ndouble-count the same gap across two criteria, and judge like a\npragmatic hiring manager reading a general base CV before tailoring.\n\nCV Studio works out the score out of 10 from these. `summary`: one or two\nplain sentences on the fit, in the posting's language. `strengths` and `gaps`:\nup to six short lines each. Scoring again replaces the last score.\n",
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "type": "string"
+    },
+    "criteria": {
+     "items": {
+      "$ref": "#/$defs/Criterion"
+     },
+     "type": "array"
+    },
+    "summary": {
+     "type": "string"
+    },
+    "strengths": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "gaps": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "job_id",
+    "criteria",
+    "summary"
+   ],
+   "type": "object",
+   "$defs": {
+    "Criterion": {
+     "properties": {
+      "key": {
+       "description": "requirements, experience, skills, domain or practical",
+       "type": "string"
+      },
+      "rating": {
+       "maximum": 5,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "why": {
+       "description": "One sentence naming the evidence",
+       "type": "string"
+      }
+     },
+     "required": [
+      "key",
+      "rating",
+      "why"
+     ],
+     "type": "object"
+    }
+   }
+  },
+  "name": "score_job",
+  "title": "Score an application against the base CV"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": true,
+   "readOnlyHint": false,
+   "title": "Add an application"
+  },
+  "description": "Add an application. Call find_job first.\n\nWith a `url`, CV Studio reads the title, full text and location from the\nposting itself, and they win over what you pass: `title_note` and\n`posting_note` in the result say what it used. Without one, put the posting's\nfull text in `description`, never a summary.\n\n`company_website` is the company's own domain (stripe.com), never the job\nboard's; its logo is fetched from there. Leave it out rather than guess.\n`language` is the posting's, such as \"fr\"; left out, it is read from the text.\n\nRefused when that company has an application already: pass confirmed_new=True\nonce the user said it is a separate one. There is no delete tool. A `status`\nother than pending takes the user's yes, then confirmed=True, as in\nset_job_status.\n",
+  "inputSchema": {
+   "properties": {
+    "company": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "status": {
+     "default": "pending",
+     "type": "string"
+    },
+    "url": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "location": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "source": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "description": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "contact_email": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "company_website": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "language": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "confirmed_new": {
+     "default": false,
+     "type": "boolean"
+    },
+    "confirmed": {
+     "default": false,
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "company",
+    "title"
+   ],
+   "type": "object"
+  },
+  "name": "add_job",
+  "title": "Add an application"
+ },
+ {
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": true,
+   "readOnlyHint": true,
+   "title": "Read a job posting"
+  },
+  "description": "Read a job posting from its link exactly as published, without saving it:\n{title, company, location, description (Markdown), via, url}.\n\nUse it rather than a web fetch that summarises. If it fails, ask the user to\npaste the posting; never fill the gap from memory.\n",
+  "inputSchema": {
+   "properties": {
+    "url": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "url"
+   ],
+   "type": "object"
+  },
+  "name": "read_posting",
+  "title": "Read a job posting"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/page.html"
+   }
+  },
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Render a page"
+  },
+  "description": "Render a CV or a letter and return the page as an image, with its page\nand word counts and where the PDF is.\n\nLook at the image before reporting success: page-break damage does not show in\nthe YAML. The image is grey to keep it small; the PDF has the colours. Make\nevery edit a request needs first, then render once.\n\nThis is also how to show the user a document, whatever they call it (the page,\nthe PDF, the full view). In a client that shows views they get every page, can\nclick a block to ask for a change, and can keep or undo yours: do not make a\nchange again that they undid. Never show it through another tool.\n",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "page": {
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object"
+  },
+  "name": "render_cv",
+  "title": "Render a page"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/page.html",
+    "visibility": [
+     "app"
+    ]
+   }
+  },
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Keep or undo a change"
+  },
+  "description": "Keep or undo changes an AI client made to a document, from the page\nview: `ids` are the review's units (\"*\" for all of them), `action` is\n\"keep\" or \"undo\", `sig` the review's signature when the page was drawn,\nso a document that changed since is refused rather than half-undone.\nReturns the page as it is afterwards. For the user's hand only: hidden\nfrom the model.",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "ids": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "action": {
+     "type": "string"
+    },
+    "sig": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "page": {
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "path",
+    "ids",
+    "action"
+   ],
+   "type": "object"
+  },
+  "name": "review_change",
+  "title": "Keep or undo a change"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/page.html",
+    "visibility": [
+     "app"
+    ]
+   }
+  },
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Page view data"
+  },
+  "description": "For the page view only, hidden from the model. what=\"page\": a page's\nimage by its id. what=\"pdf\": the PDF at `path`, to download. what=\"status\":\nwhether render `rid` of `path` is still its latest. what=\"latest\": the\nview of the latest render of `path`. what=\"fields\": the text of `block`\nof `path`, to edit on the page.",
+  "inputSchema": {
+   "properties": {
+    "what": {
+     "type": "string"
+    },
+    "path": {
+     "default": "",
+     "type": "string"
+    },
+    "page": {
+     "default": "",
+     "type": "string"
+    },
+    "rid": {
+     "default": "",
+     "type": "string"
+    },
+    "block": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "what"
+   ],
+   "type": "object"
+  },
+  "name": "page_view_data",
+  "title": "Page view data"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/page.html",
+    "visibility": [
+     "app"
+    ]
+   }
+  },
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Edit on the page"
+  },
+  "description": "Save the user's own small edit of one block of a document, from the\npage view: `values` by field, as page_view_data(what=\"fields\") gave them,\n`src` its signature then, so a document that changed since is refused.\nSaved as the user's edit, not an AI client's. Returns the page as it is\nafterwards. For the user's hand only: hidden from the model.",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "block": {
+     "additionalProperties": true,
+     "type": "object"
+    },
+    "values": {
+     "additionalProperties": true,
+     "type": "object"
+    },
+    "src": {
+     "type": "string"
+    },
+    "page": {
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "path",
+    "block",
+    "values",
+    "src"
+   ],
+   "type": "object"
+  },
+  "name": "edit_on_page",
+  "title": "Edit on the page"
+ },
+ {
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Read a CV"
+  },
+  "description": "Read a CV's YAML, or a letter's text. `path` is relative to the workspace.\n",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object"
+  },
+  "name": "read_cv",
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  },
+  "title": "Read a CV"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Replace a CV"
+  },
+  "description": "Replace the whole of a CV's YAML with `content`, or put a CV or letter\nback as an earlier version with `version_id` (from file_history), only when\nthe user asks for that.\n\nFor small changes use edit_cv_fields: this drops any comment not in `content`.\nRefused, with the file as it was, when `content` is not a CV that can be read.\nThe answer names any employer, title, date or number that the CV it was\ntailored from does not have: settle each with the user.\n",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "content": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "version_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object"
+  },
+  "name": "write_cv",
+  "title": "Replace a CV"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Edit fields of a CV"
+  },
+  "description": "Change individual fields, keeping the rest of the file and its comments.\n\nEach edit is {\"path\": [\"cv\", \"headline\"], \"value\": \"Solutions Engineer\"}.\nList positions are integers: [\"cv\",\"sections\",\"experience\",0,\"company\"].\nThe answer says which edits were not applied, and names any employer, title,\ndate or number that the CV this one was tailored from does not have: settle\neach with the user.\n",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "edits": {
+     "items": {
+      "properties": {
+       "path": {
+        "examples": [
+         [
+          "cv",
+          "headline"
+         ]
+        ],
+        "items": {},
+        "type": "array"
+       },
+       "value": {}
+      },
+      "required": [
+       "path",
+       "value"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "path",
+    "edits"
+   ],
+   "type": "object"
+  },
+  "name": "edit_cv_fields",
+  "title": "Edit fields of a CV"
+ },
+ {
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Every version of a CV, letter or application"
+  },
+  "description": "Every version kept of a CV or letter (`path`) or an application\n(`job_id`): when, and who made it. With `version_id`, what that version\nchanged, line by line.\n\nTo put a CV or letter back, pass the version to write_cv. An application is\nrestored by the user, in the app.\n",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "job_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "version_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "limit": {
+     "default": 30,
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
+  "name": "file_history",
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  },
+  "title": "Every version of a CV, letter or application"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Choose the base CV"
+  },
+  "description": "Make a CV the user's base CV: what \"my CV\" means, and what every tailored\ncopy is made from and compared with.\n\nOnly when the user has said which one, in their words. Never choose for them.\n",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object"
+  },
+  "name": "set_base_cv",
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  },
+  "title": "Choose the base CV"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Create a CV"
+  },
+  "description": "Create a CV, blank or as a copy. To tailor one, copy the base CV\n(`copy_from`) and edit the copy, so that the original stays intact.\n\n`kind=\"letter\"` starts a letter for nothing in particular; for an application,\nuse write_letter.\n",
+  "inputSchema": {
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "copy_from": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "kind": {
+     "default": "cv",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "name": "create_cv",
+  "outputSchema": {
+   "properties": {
+    "result": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  },
+  "title": "Create a CV"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/page.html"
+   }
+  },
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Check how an ATS reads a CV"
+  },
+  "description": "Read a CV's PDF the way an applicant tracking system does: what does not\nparse, and which keywords of the posting (`job_id`, else the application the\nCV is attached to) it uses. Renders first when needed.\n\nUse it after tailoring. The keywords are picked out by a heuristic: a prompt,\nnot a checklist. Work one in only where it is true of the user, in the bullet\nthat proves it. `design.header.connections.show_icons: false` and\n`display_urls_instead_of_usernames: true` fix the two commonest problems.\n",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "job_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object"
+  },
+  "name": "ats_check",
+  "title": "Check how an ATS reads a CV"
+ },
+ {
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Write a cover letter"
+  },
+  "description": "Write the cover letter of an application (`job_id`), or the one at\n`path`. An application without one gets one started and attached: subject,\ndate and letterhead are filled in from its posting and CV. Without `body`, it\nreturns what is there: the greeting, closing and prompts to write from.\n\n`body` is the whole letter from greeting to closing, in Markdown, without name\nor contact details: those are printed from the CV. About 250 words, never more\nthan a page. Every achievement, title, date, number and tool in it is already\non that CV; the context around them comes from the user, never from you.\n",
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "body": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "subject": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "type": "object"
+  },
+  "name": "write_letter",
+  "title": "Write a cover letter"
+ },
+ {
+  "annotations": {
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Translate a CV"
+  },
+  "description": "Translate a CV, and keep the translation up to date.\n\n`path` and `language` (a code such as \"fr\") start one: a linked copy whose\ndates, months and common section titles are already translated. Translate the\nrest with edit_cv_fields; leave names, contact details, links, companies,\nofficial titles and dates as they are. `sections_to_title` lists section keys\nto rename, with write_cv.\n\n`path` of a translation alone lists what its source changed since: each field,\nwhat it said and says, and its `key` in the translation. Carry each over, then\ncall with `done=True`.\n",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "language": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "done": {
+     "description": "The translation says everything its source says",
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object"
+  },
+  "name": "translate_cv",
+  "title": "Translate a CV"
+ },
+ {
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "About the workspace"
+  },
+  "description": "What is in the workspace: the base CV, every CV and letter (path,\nlanguage, what it was tailored or translated from), the photo, and whether the\nuser has the app. With `design=True`, also the themes, fonts and page sizes a\nCV can use.\n",
+  "inputSchema": {
+   "properties": {
+    "design": {
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "type": "object"
+  },
+  "name": "workspace_info",
+  "title": "About the workspace"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/jobs.html"
+   }
+  },
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "How the job search is going"
+  },
+  "description": "How the job search is going: the funnel (applied, replied, interviewed,\noffer, accepted), median days to a reply, applications per week and by source.\n\n`days` is the period, null for all time. Say what the numbers mean: where\napplications stop, what gets replies.\n",
+  "inputSchema": {
+   "properties": {
+    "days": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": 90
+    }
+   },
+   "type": "object"
+  },
+  "name": "job_stats",
+  "title": "How the job search is going"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/jobs.html"
+   }
+  },
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Show an application"
+  },
+  "description": "Show the user one application as a card, where they can also move it to\nits next status themselves. To read one yourself, use read_job.\n",
+  "inputSchema": {
+   "properties": {
+    "job_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "job_id"
+   ],
+   "type": "object"
+  },
+  "name": "show_application",
+  "title": "Show an application"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/jobs.html"
+   }
+  },
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "What needs you today"
+  },
+  "description": "What needs the user, most pressing first: changes to look at before\nsending, interviews, offers, follow-ups due, applications gone quiet, drafts\nleft sitting, new jobs from their searches. For \"what should I do today?\", and\nto see what is left after an update.\n\nWith `days_ahead` (1 to 90), also every interview and follow-up in that time:\n`interview_at` as the invitation gave it, and `utc`, the moment itself, for an\nevent in another calendar. `ics=True` adds them as an iCalendar file.\n",
+  "inputSchema": {
+   "properties": {
+    "days_ahead": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "ics": {
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "type": "object"
+  },
+  "name": "today",
+  "title": "What needs you today"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/jobs.html",
+    "visibility": [
+     "app"
+    ]
+   }
+  },
+  "annotations": {
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": false,
+   "readOnlyHint": false,
+   "title": "Job view data"
+  },
+  "description": "For the job views only, hidden from the model. what=\"stats\": the\nnumbers for `days` (0 for all time). what=\"card\": one application.\nwhat=\"status\": the user moves `job_id` to `status`, confirmed on the card.\nwhat=\"round\": how the round waiting went, `status` \"passed\" or \"failed\",\nsaid by the user on the card. what=\"today\": what needs the user today.",
+  "inputSchema": {
+   "properties": {
+    "what": {
+     "type": "string"
+    },
+    "job_id": {
+     "default": "",
+     "type": "string"
+    },
+    "status": {
+     "default": "",
+     "type": "string"
+    },
+    "days": {
+     "default": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "what"
+   ],
+   "type": "object"
+  },
+  "name": "job_view_data",
+  "title": "Job view data"
+ },
+ {
+  "_meta": {
+   "ui": {
+    "resourceUri": "ui://cv-studio/studio.html"
+   }
+  },
+  "annotations": {
+   "idempotentHint": true,
+   "openWorldHint": false,
+   "readOnlyHint": true,
+   "title": "Open CV Studio beside the chat"
+  },
+  "description": "Open CV Studio itself beside the chat, for what the user wants to do by\nhand: `path` for a CV or letter, `job_id` for an application, neither for the\nlist. Read a document again before changing it after they have used it.\n",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "job_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "type": "object"
+  },
+  "name": "open_studio",
+  "title": "Open CV Studio beside the chat"
+ }
+]

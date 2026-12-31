@@ -24,6 +24,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::router::Response;
+use crate::tracker::Error;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -74,8 +75,6 @@ pub struct Ready {
     pub version: Option<String>,
     #[serde(default)]
     pub pid: Option<u32>,
-    #[serde(default)]
-    pub ws: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -87,10 +86,6 @@ struct Line {
     version: Option<String>,
     #[serde(default)]
     pid: Option<u32>,
-    /// The workspace open when this was written: opening the sample data
-    /// changes it.
-    #[serde(default)]
-    ws: Option<PathBuf>,
     #[serde(default)]
     status: Option<u16>,
     #[serde(default)]
@@ -121,7 +116,6 @@ impl Line {
     }
 }
 
-type Workspace = Arc<Mutex<Option<PathBuf>>>;
 type Pending = Arc<Mutex<HashMap<u64, Sender<Response>>>>;
 
 struct Live {
@@ -130,7 +124,6 @@ struct Live {
     pending: Pending,
     alive: Arc<AtomicBool>,
     ready: Ready,
-    ws: Workspace,
 }
 
 impl Live {
@@ -154,16 +147,14 @@ impl Live {
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let pending: Pending = Arc::default();
         let alive = Arc::new(AtomicBool::new(true));
-        let ws = Workspace::default();
         let (ready_tx, ready_rx) = mpsc::channel::<Ready>();
 
         {
             let pending = pending.clone();
             let alive = alive.clone();
-            let ws = ws.clone();
             thread::Builder::new()
                 .name("worker-reader".into())
-                .spawn(move || read_replies(stdout, pending, alive, ws, ready_tx))
+                .spawn(move || read_replies(stdout, pending, alive, ready_tx))
                 .map_err(|e| e.to_string())?;
         }
 
@@ -174,7 +165,6 @@ impl Live {
                 pending,
                 alive,
                 ready,
-                ws,
             }),
             Err(e) => {
                 let _ = child.kill();
@@ -198,7 +188,6 @@ fn read_replies(
     stdout: impl std::io::Read,
     pending: Pending,
     alive: Arc<AtomicBool>,
-    ws: Workspace,
     ready_tx: Sender<Ready>,
 ) {
     let mut ready_tx = Some(ready_tx);
@@ -207,17 +196,11 @@ fn read_replies(
         let Ok(msg) = serde_json::from_str::<Line>(&line) else {
             continue;
         };
-        // Before the reply is passed on, so whoever asked for the change sees
-        // the new one in their next request.
-        if msg.ws.is_some() {
-            *ws.lock().unwrap_or_else(|e| e.into_inner()) = msg.ws.clone();
-        }
         if msg.id == 0 && msg.ready {
             if let Some(tx) = ready_tx.take() {
                 let _ = tx.send(Ready {
                     version: msg.version,
                     pid: msg.pid,
-                    ws: msg.ws,
                 });
             }
             continue;
@@ -245,14 +228,17 @@ fn read_replies(
 /// The worker, started when first needed and again after it dies.
 pub struct Worker {
     spec: WorkerSpec,
+    /// The workspace that is open: each request says which it is about.
+    open: Mutex<PathBuf>,
     live: Mutex<Option<Live>>,
     next_id: AtomicU64,
 }
 
 impl Worker {
-    pub fn new(spec: WorkerSpec) -> Self {
+    pub fn new(spec: WorkerSpec, ws: impl Into<PathBuf>) -> Self {
         Self {
             spec,
+            open: Mutex::new(ws.into()),
             live: Mutex::new(None),
             next_id: AtomicU64::new(1),
         }
@@ -278,14 +264,14 @@ impl Worker {
         Ok(live.as_mut().expect("just set"))
     }
 
-    /// Send one request and wait for its reply.
-    pub fn request(&self, method: &str, target: &str, body: &[u8]) -> Response {
+    /// Send one request and wait for its reply, whatever it is.
+    pub fn request(&self, what: &str, args: &serde_json::Value) -> Response {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let line = json!({
             "id": id,
-            "method": method,
-            "target": target,
-            "body": String::from_utf8_lossy(body),
+            "ws": self.workspace(),
+            "call": what,
+            "args": args,
         })
         .to_string()
             + "\n";
@@ -302,6 +288,29 @@ impl Worker {
             Err(RecvTimeoutError::Disconnected) => {
                 Response::error(503, "The app's worker stopped. Try again.")
             }
+        }
+    }
+
+    /// Have the worker do a piece of work on what it is given: one of the
+    /// calls in server/worker.py. What it refuses comes back as why, in words.
+    pub fn call(&self, what: &str, args: &serde_json::Value) -> Result<serde_json::Value, Error> {
+        let r = self.file(what, args)?;
+        serde_json::from_slice(&r.body).map_err(|e| Error::Unsure(e.to_string()))
+    }
+
+    /// The same, for work whose result is a file.
+    pub fn file(&self, what: &str, args: &serde_json::Value) -> Result<Response, Error> {
+        let r = self.request(what, args);
+        if r.status == 200 {
+            return Ok(r);
+        }
+        let said = serde_json::from_slice::<serde_json::Value>(&r.body).unwrap_or_default();
+        let why = said["error"]
+            .as_str()
+            .unwrap_or("the worker did not answer");
+        match r.status {
+            422 => Err(Error::Bad(why.into())),
+            _ => Err(Error::Unsure(why.into())),
         }
     }
 
@@ -353,13 +362,15 @@ impl Worker {
         }
     }
 
-    /// The workspace open now, as the running worker last said. None while
-    /// there is no worker: ask it something first.
-    pub fn workspace(&self) -> Option<PathBuf> {
-        let live = self.live.lock().unwrap_or_else(|e| e.into_inner());
-        let live = live.as_ref().filter(|l| l.alive.load(Ordering::SeqCst))?;
-        let ws = live.ws.lock().unwrap_or_else(|e| e.into_inner());
-        ws.clone()
+    /// The workspace that is open now.
+    pub fn workspace(&self) -> PathBuf {
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        open.clone()
+    }
+
+    /// Open another one: what is asked from here on is about that.
+    pub fn open(&self, ws: impl Into<PathBuf>) {
+        *self.open.lock().unwrap_or_else(|e| e.into_inner()) = ws.into();
     }
 
     /// The running worker's process id, if there is one.

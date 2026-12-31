@@ -522,14 +522,14 @@ function drawJobInspector(){
     const m=j.match, b=matchBand(m.score), stale=matchStaleWords(m);
     const crit=(m.criteria||[]).map(c=>'<li><span class="mc-k">'+esc(t(MATCH_CRIT[c.key]||c.key))+'</span>'+
       '<span class="mc-bar" role="img" aria-label="'+esc(t("{n} of 5",{n:c.rating}))+'">'+[1,2,3,4,5].map(n=>'<i'+(n<=c.rating?' class="on"':'')+'></i>').join("")+'</span>'+
-      '<span class="mc-why">'+esc(c.why||"")+'</span></li>').join("");
-    const list=(title,xs,cls)=>xs&&xs.length?'<div class="mc-list '+cls+'"><small>'+esc(t(title))+'</small><ul>'+
+      '<span class="mc-why" data-noi18n>'+esc(c.why||"")+'</span></li>').join("");
+    const list=(title,xs,cls)=>xs&&xs.length?'<div class="mc-list '+cls+'"><small>'+esc(t(title))+'</small><ul data-noi18n>'+
       xs.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>':'';
     const by=clientName({by:m.by||"ai"});
     matchCard='<section class="ap-match '+bandCls(b[0])+(stale?' stale':'')+'" aria-label="'+esc(t("Match"))+'">'+
       '<div class="mc-head">'+matchRing(m,"big")+'<div class="mc-tx"><b>'+esc(t(b[3]))+'</b>'+
         '<span>'+esc(t("{n} out of 10 against your base CV",{n:matchNum(m.score)}))+'</span></div></div>'+
-      (m.summary?'<p class="mc-sum">'+esc(m.summary)+'</p>':'')+
+      (m.summary?'<p class="mc-sum" data-noi18n>'+esc(m.summary)+'</p>':'')+
       (stale?'<p class="mc-stale">'+esc(stale)+' <code data-noi18n>'+esc(matchAsk(j))+'</code><button type="button" class="linkbtn" data-match-copy>'+esc(t("Copy"))+'</button></p>':'')+
       '<ul class="mc-crit">'+crit+'</ul>'+
       '<div class="mc-lists">'+list("Strengths",m.strengths,"ok")+list("Gaps",m.gaps,"gap")+'</div>'+

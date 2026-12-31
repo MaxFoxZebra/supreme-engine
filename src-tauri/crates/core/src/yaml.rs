@@ -1,29 +1,108 @@
 //! The tracker's YAML, read and written the way ruamel.yaml does it.
 //!
 //! These files are the user's: edited by hand, synced between computers, and
-//! still read by the Python side. So this follows ruamel's own rules (YAML
-//! 1.2 core types, plus dates) rather than a crate's, and where it cannot be
-//! certain of giving ruamel's answer it says [`Unsure`] instead of guessing:
-//! the caller then lets the Python worker do it.
+//! written by it for years. So this follows ruamel's own rules (YAML 1.2 core
+//! types, plus dates) rather than a crate's, and where it cannot be certain of
+//! giving ruamel's answer it asks ruamel ([`ask_when_unsure`]) instead of
+//! guessing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use saphyr_parser::{Event, Parser, ScalarStyle};
 use serde_json::{Map, Number, Value};
 use unicode_general_category::{get_general_category, GeneralCategory as G};
 
-/// Not certain to be read as ruamel would: why.
+/// Not read: why, and whether ruamel cannot read it either.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Unsure(pub String);
+pub struct Unsure(pub String, pub bool);
 
 fn unsure<T>(why: impl Into<String>) -> Result<T, Unsure> {
-    Err(Unsure(why.into()))
+    Err(Unsure(why.into(), false))
+}
+
+/// What ruamel makes of a text: the value, or why it is not YAML. None when
+/// it could not be asked.
+pub type Second = Option<Result<Value, String>>;
+
+type Ask = Box<dyn Fn(&str) -> Second + Send + Sync>;
+
+static SECOND: OnceLock<Ask> = OnceLock::new();
+
+/// Who to ask about a text this is not certain of. The first one given stays.
+pub fn ask_when_unsure(ask: impl Fn(&str) -> Second + Send + Sync + 'static) {
+    let _ = SECOND.set(Box::new(ask));
+}
+
+fn or_ask(text: &str, own: Result<Value, Unsure>) -> Result<Value, Unsure> {
+    let Err(why) = own else { return own };
+    match SECOND.get().and_then(|ask| ask(text)) {
+        Some(Ok(value)) => Ok(value),
+        Some(Err(why)) => Err(Unsure(why, true)),
+        None => Err(why),
+    }
 }
 
 const MAX_DEPTH: usize = 64;
 
 /// One document as JSON values. Dates become ISO text.
 pub fn load(text: &str) -> Result<Value, Unsure> {
+    or_ask(text, read(text).map(|b| b.value))
+}
+
+/// A document to compare with another version of itself.
+#[derive(Debug, Default)]
+pub struct Doc {
+    pub value: Value,
+    /// The dates in it, and the quoted text that looks like one.
+    dates: HashSet<String>,
+    quoted: HashSet<String>,
+}
+
+/// One document, for comparing.
+pub fn read_doc(text: &str) -> Result<Doc, Unsure> {
+    match read(text) {
+        Ok(b) if !b.seen.time => Ok(Doc {
+            value: b.value,
+            dates: b.seen.dates,
+            quoted: b.seen.quoted,
+        }),
+        own => {
+            let own = own.and_then(|_| unsure("a time, which Python writes its own way"));
+            Ok(Doc {
+                value: or_ask(text, own)?,
+                ..Doc::default()
+            })
+        }
+    }
+}
+
+impl Doc {
+    /// Whether what is equal in both here is equal to Python in the header of
+    /// a letter, where it has a date for `2026-09-12` and text for
+    /// `'2026-09-12'`. In a CV it has the text for both.
+    pub fn comparable(&self, other: &Doc) -> Result<(), Unsure> {
+        let quoted = |s: &String| self.quoted.contains(s) || other.quoted.contains(s);
+        if self.dates.iter().chain(&other.dates).any(quoted) {
+            return unsure("a date and the same as text");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Seen {
+    dates: HashSet<String>,
+    quoted: HashSet<String>,
+    time: bool,
+}
+
+struct Loaded {
+    value: Value,
+    seen: Seen,
+}
+
+fn read(text: &str) -> Result<Loaded, Unsure> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     // Characters ruamel refuses, or counts as line ends where the parser
     // here does not.
@@ -73,7 +152,10 @@ pub fn load(text: &str) -> Result<Value, Unsure> {
         .filter(|e| matches!(e, Event::DocumentStart(_)))
         .count();
     if docs == 0 {
-        return Ok(Value::Null);
+        return Ok(Loaded {
+            value: Value::Null,
+            seen: Seen::default(),
+        });
     }
     if docs > 1 {
         return unsure("more than one document");
@@ -86,21 +168,27 @@ pub fn load(text: &str) -> Result<Value, Unsure> {
         events: &events,
         at: start + 1,
         anchors: HashMap::new(),
+        seen: Seen::default(),
     };
-    b.node(0)
+    let value = b.node(0)?;
+    Ok(Loaded {
+        value,
+        seen: b.seen,
+    })
 }
 
 struct Builder<'a> {
     events: &'a [Event<'a>],
     at: usize,
     anchors: HashMap<usize, Value>,
+    seen: Seen,
 }
 
 impl Builder<'_> {
     fn next(&mut self) -> Result<&Event<'_>, Unsure> {
         let e = self.events.get(self.at);
         self.at += 1;
-        e.ok_or_else(|| Unsure("the document ends early".into()))
+        e.ok_or_else(|| Unsure("the document ends early".into(), false))
     }
 
     fn node(&mut self, depth: usize) -> Result<Value, Unsure> {
@@ -119,12 +207,9 @@ impl Builder<'_> {
             | Event::SequenceStart(_, Some(_))
             | Event::MappingStart(_, Some(_)) => return unsure("a tag"),
             Event::Scalar(s, style, anchor, None) => {
-                let v = if *style == ScalarStyle::Plain {
-                    plain(s)?.0
-                } else {
-                    Value::String(s.to_string())
-                };
-                (*anchor, v)
+                let (anchor, text) = (*anchor, s.to_string());
+                let bare = *style == ScalarStyle::Plain;
+                (anchor, self.scalar(text, bare)?)
             }
             Event::SequenceStart(anchor, None) => {
                 let anchor = *anchor;
@@ -154,6 +239,24 @@ impl Builder<'_> {
             self.anchors.insert(anchor, value.clone());
         }
         Ok(value)
+    }
+
+    fn scalar(&mut self, s: String, bare: bool) -> Result<Value, Unsure> {
+        if !bare {
+            if matches!(plain(&s), Ok((_, Kind::Date))) {
+                self.seen.quoted.insert(s.clone());
+            }
+            return Ok(Value::String(s));
+        }
+        let (v, kind) = plain(&s)?;
+        match kind {
+            Kind::Date => {
+                self.seen.dates.insert(s);
+            }
+            Kind::DateTime => self.seen.time = true,
+            Kind::Text | Kind::Other => {}
+        }
+        Ok(v)
     }
 
     /// A key as text, as Python's `str()` has it.

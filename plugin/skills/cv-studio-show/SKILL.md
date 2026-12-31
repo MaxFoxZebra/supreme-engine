@@ -19,7 +19,7 @@ is a picture they cannot change. Do not.
 - **"The CV for <company or job>":** the copy tailored for that application.
   `find_job` on the company gives the application, and its `cv_path` is the
   CV that was made for it; its `letter_path` is the letter.
-- **Not sure, or more than one fits:** `list_cvs`, then ask which one rather
+- **Not sure, or more than one fits:** `workspace_info` lists them; ask which one rather
   than guessing. Name them as the user would ("the one for Qonto"), not by
   file name.
 

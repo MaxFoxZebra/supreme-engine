@@ -117,9 +117,9 @@ pub fn to_yaml(rec: &Record) -> String {
     crate::yaml::dump(&out)
 }
 
-/// Whether the record has the types everything here (and in Python) expects.
-/// One that does not, a date typed as "next week" or a company that is a
-/// list, is left to Python, whose answer to it is the established one.
+/// Whether the record has the types everything here expects.
+/// One typed by hand may not, a date of "next week" or a company that is a
+/// list: see [`mend`].
 pub fn expected_shape(rec: &Record) -> Result<(), String> {
     let string = |v: Option<&Value>| matches!(v, None | Some(Value::Null | Value::String(_)));
     let odd = |k: &str| Err(format!("{k} is not what it usually is"));
@@ -138,9 +138,12 @@ pub fn expected_shape(rec: &Record) -> Result<(), String> {
     }
     for k in ["followup_date", "interview_at"] {
         let v = py::text(rec.get(k));
-        let n = if k == "followup_date" { 10 } else { 19 };
+        let (n, like) = match k {
+            "followup_date" => (10, "2026-03-15"),
+            _ => (19, "2026-03-15T14:00"),
+        };
         if !v.is_empty() && time::iso(py::head(&v, n)).is_none() {
-            return odd(k);
+            return Err(format!("{k} is a date, written like {like}, not \"{v}\""));
         }
     }
     let dicts = |k: &str| -> Vec<Option<&Record>> {
@@ -167,6 +170,69 @@ pub fn expected_shape(rec: &Record) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Give a record typed by hand the types everything here expects, losing
+/// nothing somebody wrote: a list where text goes becomes text, and a date
+/// that is not one ("next week") moves to the notes.
+pub fn mend(rec: &mut Record) {
+    if expected_shape(rec).is_ok() {
+        return;
+    }
+    let as_text = |v: &Value| match v {
+        Value::Array(all) => {
+            let all: Vec<String> = all.iter().map(py::to_str).collect();
+            all.join(", ")
+        }
+        v => py::to_str(v),
+    };
+    let plain = |v: &Value| matches!(v, Value::Null | Value::String(_));
+    for k in FIELDS
+        .iter()
+        .chain(&["created_at", "updated_at", "deleted_at"])
+    {
+        let Some(v) = rec.get_mut(*k) else { continue };
+        let number = NUMBERS.contains(k) && !matches!(v, Value::Array(_) | Value::Object(_));
+        if !number && !plain(v) {
+            *v = json!(as_text(v));
+        }
+    }
+    for (k, n) in [("followup_date", 10), ("interview_at", 19)] {
+        let v = py::text(rec.get(k));
+        if v.is_empty() || time::iso(py::head(&v, n)).is_some() {
+            continue;
+        }
+        rec.insert(k.into(), Value::Null);
+        let mut notes = py::text(rec.get("notes"));
+        if !notes.is_empty() {
+            notes.push('\n');
+        }
+        notes.push_str(&format!("{}: {v}", k.replace('_', " ")));
+        rec.insert("notes".into(), json!(notes));
+    }
+    for k in ["status_history", "people", "rounds"] {
+        let Some(Value::Array(all)) = rec.get_mut(k) else {
+            continue;
+        };
+        all.retain(Value::is_object);
+        for d in all.iter_mut().filter_map(Value::as_object_mut) {
+            for (field, v) in d.iter_mut() {
+                if !plain(v) || (k == "rounds" && field == "at" && v.is_null()) {
+                    *v = json!(if v.is_null() {
+                        String::new()
+                    } else {
+                        as_text(v)
+                    });
+                }
+            }
+        }
+    }
+    // A score somebody edited into something else is worked out again.
+    if let Some(Value::Array(cs)) = rec.get("match").and_then(|m| m.get("criteria")) {
+        if cs.iter().any(|c| rated(c).is_none()) {
+            rec.insert("match".into(), Value::Null);
+        }
+    }
 }
 
 /// A stored application as everything else reads it: every field there, empty
@@ -383,7 +449,8 @@ pub fn clean_prep(prep: &Value) -> Value {
 }
 
 /// How well the base CV matches a posting: five criteria rated 0 to 5,
-/// weighted in percent. See `MATCH_CRITERIA` in server/jobs.py.
+/// weighted in percent. The score out of 10 is worked out here rather than by
+/// the client that judged it, so two clients' scores mean the same thing.
 const MATCH_CRITERIA: [(&str, f64); 5] = [
     ("requirements", 35.0),
     ("experience", 25.0),
@@ -410,6 +477,12 @@ pub fn match_score(criteria: &[Value]) -> f64 {
     format!("{:.1}", total / 100.0)
         .parse()
         .expect("a number just written")
+}
+
+/// The score, when there is a rating behind every criterion.
+pub fn rescored(criteria: &[Value]) -> Option<f64> {
+    let all = criteria.iter().all(|c| rated(c).is_some());
+    all.then(|| match_score(criteria))
 }
 
 /// `int(v)`, for a rating.

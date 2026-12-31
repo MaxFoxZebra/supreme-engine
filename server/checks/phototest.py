@@ -2,35 +2,23 @@
 
     python checks/phototest.py
 
-In a throwaway workspace. RenderCV refuses a CV whose photo path does not
-exist, so the part worth checking is the round trip: the path each CV writes,
-the render with the photo, and every CV still rendering after it is removed.
+RenderCV refuses a CV whose photo path does not exist, so the part worth
+checking is the round trip: the path each CV writes, the render with the
+photo, and every CV still rendering after it is removed.
 """
 
 from __future__ import annotations
 
+import base64
 import io
-import sys
-import tempfile
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HERE))
+from app import App, Checks
 
-import studio  # noqa: E402
-from cv_render import render_file  # noqa: E402
-
-fails = 0
-
-
-def check(name: str, ok: bool, detail: str = "") -> None:
-    global fails
-    print(f"  {'ok  ' if ok else 'FAIL'}  {name}{'  -> ' + detail if detail else ''}")
-    fails += not ok
-
+check = Checks("photo")
 
 CV = """cv:
   name: Alex Moreau
+  location: Paris, France
   email: alex@example.com
   sections:
     summary:
@@ -48,51 +36,44 @@ def jpeg() -> bytes:
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory() as tmp:
-        studio.WORKSPACE = Path(tmp)
-        (Path(tmp) / "profile").mkdir()
-        cv = Path(tmp) / "profile" / "my-cv.yaml"
+    rel = "profile/my-cv.yaml"
+    with App() as app:
+        cv, photo = app.ws / rel, app.ws / "photo.jpg"
         cv.write_text(CV, encoding="utf-8")
+        opened = lambda: app.get("/api/doc", path=rel)
+        save = lambda data: app.ask("POST", "/api/photo", {"path": rel, "data": base64.b64encode(data).decode()})
 
         print("Saving it")
-        check("nothing before there is one", studio.photo_info() is None)
-        check("anything but a JPEG is refused", _raises(lambda: studio.save_photo(b"GIF89a")))
-        info = studio.save_photo(jpeg())
-        check("saved at the workspace root", info and info["path"] == "photo.jpg")
-        ref = studio.photo_ref(cv)
+        check("nothing before there is one", app.get("/api/state")["photo"] is None)
+        r = save(b"GIF89a")
+        check("anything but a JPEG is refused", not r.json["ok"] and not photo.exists(), r.text)
+        r = save(jpeg())
+        check("saved at the workspace root", r.status == 200 and photo.is_file(), r.text[:200])
+        ref = opened()["photo_ref"]
         check("a CV in profile/ points at ../photo.jpg", ref == "../photo.jpg", ref)
 
         print("Showing it")
-        studio.apply_patches(cv, [{"path": ["cv", "photo"], "value": ref}])
-        out = render_file(cv, Path(tmp) / "out")
-        check("RenderCV renders the CV with the photo", bool(out.get("ok")),
-              "" if out.get("ok") else (out.get("log") or "")[-300:])
+        app.post("/api/save", {"path": rel, "patches": [{"path": ["cv", "photo"], "value": ref}]})
+        out = app.post("/api/render", {"path": rel})
+        check("RenderCV renders the CV with the photo", out.get("ok"), (out.get("log") or "")[-300:])
 
         print("Removing it")
-        r = studio.remove_photo()
-        check("it comes off the CV that showed it", r["cleared"] == ["profile/my-cv.yaml"])
-        check("the file is gone", not (Path(tmp) / "photo.jpg").exists())
-        out = render_file(cv, Path(tmp) / "out2")
-        check("and the CV still renders", bool(out.get("ok")),
-              "" if out.get("ok") else (out.get("log") or "")[-300:])
+        r = app.post("/api/photo/remove")
+        check("it comes off the CV that showed it", r["cleared"] == [rel], r)
+        check("the file is gone", not photo.exists())
+        out = app.post("/api/render", {"path": rel})
+        check("and the CV still renders", out.get("ok"), (out.get("log") or "")[-300:])
 
-    print("Where CVs usually go without one")
-    for where, want in (("London, UK", True), ("Austin, TX, USA", True), ("Dublin", True),
-                        ("Paris, France", False), ("Berlin", False)):
-        check(f"{where}: {'noted' if want else 'nothing said'}",
-              studio.photo_unusual({"location": where}) == want)
-
-    print()
-    print(f"{fails} failure(s)" if fails else "every photo check passes")
-    return 1 if fails else 0
-
-
-def _raises(fn) -> bool:
-    try:
-        fn()
-    except ValueError:
-        return True
-    return False
+        print("Where CVs usually go without one")
+        photo.write_bytes(jpeg())
+        app.post("/api/save", {"path": rel, "patches": [{"path": ["cv", "photo"], "value": ref}]})
+        job = app.post("/api/jobs", {"company": "Acme", "title": "SRE", "cv_path": rel})
+        for place, want in (("London, UK", True), ("Austin, TX, USA", True), ("Dublin", True),
+                            ("Paris, France", False), ("Berlin", False)):
+            app.post("/api/jobs/update", {"id": job["id"], "location": place})
+            noted = any(c["id"] == "photo" for c in app.post("/api/ats", {"path": rel})["checks"])
+            check(f"{place}: {'noted' if want else 'nothing said'}", noted == want)
+    return check.done()
 
 
 if __name__ == "__main__":

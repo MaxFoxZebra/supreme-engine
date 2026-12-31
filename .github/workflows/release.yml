@@ -82,8 +82,8 @@ jobs:
           if [ "$want" != "$have" ]; then
             echo "::error::Tag $RELEASE_TAG wants version $want, but"\
                  "src-tauri/tauri.conf.json says $have. Bump the version in"\
-                 "tauri.conf.json, Cargo.toml, the cv-studio entry in"\
-                 "Cargo.lock and VERSION in server/studio.py, then tag again."
+                 "tauri.conf.json, in Cargo.toml and in the ones under crates/,"\
+                 "run cargo check to update Cargo.lock, then tag again."
             exit 1
           fi
           echo "Tag $RELEASE_TAG matches app version $have."
@@ -140,20 +140,20 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Build the Python server (PyInstaller)
+      # The program AI clients start, and the in-app Assistant with it. It is
+      # one file and carries its pages and skills inside it.
+      - name: Build the MCP server
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          mkdir -p server-dist && touch server-dist/.placeholder
+          cargo build --release -p cvstudio-mcp ${{ matrix.args }}
+
+      - name: Build the Python side, which draws the pages (PyInstaller)
         shell: bash
         working-directory: server
         run: |
           python -m pip install --upgrade pip
-          # cryptography, which mcp pulls in, has to come from a wheel. Built
-          # from source on the Intel runner it links against Homebrew's OpenSSL,
-          # while PyInstaller bundles the older libssl.3.dylib the runner's
-          # Python uses. The two collide on filename, the frozen _rust.abi3.so
-          # binds to the older one, and importing mcp dies with
-          # "Symbol not found: _SSL_get0_group_name". That is what kept v0.5.0
-          # from shipping an Intel build at all. The published wheels link
-          # OpenSSL statically, so there is no libssl left to collide.
-          pip install --only-binary=:all: cryptography
           # Pinned, and the pin is the point. RenderCV changes its design schema
           # inside a major version: the starter CV that renders under 2.8 is
           # rejected outright by 2.3, because the models use extra="forbid" and
@@ -161,55 +161,41 @@ jobs:
           # means the day upstream renames another one, a tagged release fails
           # at the smoke test rather than at a moment you chose.
           #
-          # mcp is pinned for the same reason one level down: mcp_server.py
-          # imports MCPServer from mcp.server.mcpserver, which is a 2.x path.
-          #
           # These are the newest versions of each as of this pin. Raising them
           # is a deliberate edit, which is the difference worth having.
-          pip install "rendercv[full]==2.8" "ruamel.yaml==0.19.1" "mcp==2.2.0" \
+          pip install "rendercv[full]==2.8" "ruamel.yaml==0.19.1" \
             "pypdf==6.19.0" "tzdata==2026.4" "pyinstaller==6.22.3"
-          # rendercv_fonts, typst and mcp ship binaries and package data that
+          # rendercv_fonts and typst ship binaries and package data that
           # PyInstaller does not discover on its own.
           #
-          # server/static holds the vendored d3 modules and the interface fonts,
-          # which the server reads from _MEIPASS at runtime. Without --add-data
-          # they are simply absent from the bundle: the funnel chart fails to
-          # load its scripts and the interface falls back to a system face.
-          # server/themes holds CV Studio's own theme templates (.typ), read
-          # the same way.
+          # server/themes holds CV Studio's own theme templates (.typ) and
+          # plugin the skills given to AI clients, both read from _MEIPASS at
+          # runtime. The page and its scripts are inside the Rust programs.
           SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
           PYTHONIOENCODING=utf-8 pyinstaller --onedir --noconfirm --clean \
             --name cv-studio-server \
-            --add-data "static${SEP}static" \
             --add-data "themes${SEP}themes" \
             --add-data "../plugin${SEP}plugin" \
             --collect-all rendercv \
             --collect-all rendercv_fonts \
             --collect-all typst \
             --collect-all ruamel.yaml \
-            --collect-all mcp \
             --collect-all pydantic \
             --collect-all tzdata \
             --collect-submodules studio_core \
-            --collect-submodules mcp_app \
+            --hidden-import worker \
+            --hidden-import page_view \
             --hidden-import cv_render \
             --hidden-import cv_map \
-            --hidden-import studio \
-            --hidden-import mcp_server \
             --hidden-import ats \
             --hidden-import importer \
             --hidden-import languages \
             --hidden-import letters \
             --hidden-import review \
             --hidden-import cjkfonts \
-            --hidden-import sample \
-            --hidden-import backups \
             --hidden-import themes \
             --hidden-import posting \
-            --hidden-import prep \
             --hidden-import marks \
-            --hidden-import scans \
-            --hidden-import history \
             --hidden-import greypng \
             --exclude-module PIL \
             --paths . \
@@ -224,7 +210,7 @@ jobs:
           rm -f dist/cv-studio-server/_internal/rendercv_fonts/"Noto Sans"/NotoSans{SC,JP,KR}-*.ttf
           ls dist/cv-studio-server/_internal/rendercv_fonts/"Noto Sans"/NotoSans-Regular.ttf
 
-      - name: Stage the server as a Tauri resource
+      - name: Stage both as Tauri resources
         shell: bash
         run: |
           rm -rf src-tauri/server-dist
@@ -236,11 +222,16 @@ jobs:
           else
             cp -r server/dist/cv-studio-server src-tauri/server-dist
           fi
+          # Beside it, where each looks for the other.
+          MCP=$(find src-tauri/target -type f -path '*/release/*' \
+            \( -name cvstudio-mcp -o -name cvstudio-mcp.exe \) -not -path '*/deps/*' -print -quit)
+          [ -n "$MCP" ] || { echo "cvstudio-mcp was not built"; exit 1; }
+          cp -p "$MCP" src-tauri/server-dist/
 
       # Runs before the smoke test on purpose. Signing turns on the hardened
       # runtime, which is exactly the kind of change that can leave a binary
       # that builds and refuses to start, so the smoke test below is what
-      # proves the signed server still renders and still speaks MCP.
+      # proves the signed programs still render and still speak MCP.
       - name: Sign the frozen server (macOS)
         if: runner.os == 'macOS'
         shell: bash
@@ -331,6 +322,7 @@ jobs:
 
           # The entry point last, and the only one that carries entitlements:
           # they apply to the process, and codesign ignores them on a library.
+          # cvstudio-mcp was signed with the rest above and needs none.
           codesign --force --options runtime $TIMESTAMP \
             --entitlements src-tauri/entitlements.plist \
             --sign "$IDENTITY" src-tauri/server-dist/cv-studio-server
@@ -338,32 +330,22 @@ jobs:
           codesign --verify --strict src-tauri/server-dist/cv-studio-server
           echo "frozen server signed with identity: $IDENTITY"
 
-      - name: Smoke-test the packaged server
+      - name: Smoke-test the packaged programs
         shell: bash
         run: |
-          BIN=src-tauri/server-dist/cv-studio-server
-          [ -f "$BIN.exe" ] && BIN="$BIN.exe"
-          "$BIN" --port 8899 --workspace "$RUNNER_TEMP/ws" &
-          sleep 15
           # A build that ships but cannot render is worse than a failed build.
-          # Fail here instead of finding out after release.
-          curl -sf -m 120 -X POST http://127.0.0.1:8899/api/render \
-            -H "Content-Type: application/json" \
-            -d '{"path":"profile/my-cv.yaml"}' -o result.json
-          grep -q '"ok": true' result.json || { echo "packaged renderer failed"; cat result.json; exit 1; }
-          # cv_map degrades silently by design, so a render succeeding proves
-          # nothing about it. Assert the block map is really in the response, or
-          # a bundle that lost the module ships with a page you cannot click.
-          grep -q '"map"' result.json || {
-            echo "packaged build renders but produces no block map (cv_map missing?)"
-            cat result.json; exit 1; }
-          echo "packaged renderer and block map OK"
+          # Fail here instead of finding out after release. This is what an AI
+          # client does, down to the page's picture and its block map; the app
+          # draws its pages through the same Python.
+          EXE=""; [ "$RUNNER_OS" = "Windows" ] && EXE=".exe"
+          export PYTHONUTF8=1
+          python server/checks/mcpclient.py "src-tauri/server-dist/cvstudio-mcp$EXE" \
+            --workspace "$RUNNER_TEMP/ws" --client claude
 
-          # And the other half of the binary: the MCP surface Claude Desktop uses.
-          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | "$BIN" --mcp --workspace "$RUNNER_TEMP/ws" > mcp.json || true
+          # What AI clients set up before 0.51 still start: it hands over.
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | "src-tauri/server-dist/cv-studio-server$EXE" --mcp --workspace "$RUNNER_TEMP/ws" > mcp.json || true
           grep -q '"serverInfo"' mcp.json || {
-            echo "packaged MCP server did not complete a handshake"; cat mcp.json; exit 1; }
-          echo "packaged MCP server OK"
+            echo "the old way of starting the MCP server no longer answers"; cat mcp.json; exit 1; }
 
       - name: Build, sign and publish
         uses: tauri-apps/tauri-action@v0

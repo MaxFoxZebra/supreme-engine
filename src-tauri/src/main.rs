@@ -4,7 +4,7 @@
 // pure Rust without reimplementing its Typst templating. Rather than making the
 // user install a Python toolchain, the Python side is frozen with PyInstaller
 // and shipped as a bundled resource. This shell starts it as a worker on a pipe
-// (crates/core) and serves the page and every request through its own `cvs`
+// (crates/app, crates/core) and serves the page and every request through its own `cvs`
 // scheme, so nothing listens on a network port for the app: no other program
 // on the machine can reach the user's documents through it.
 
@@ -12,9 +12,10 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use cvstudio_core::{api, csp, prefs, Request, Router, Worker, WorkerSpec};
+use cvstudio_app::App;
+use cvstudio_core::{csp, prefs, Request, Router, Worker, WorkerSpec};
 use tauri::http;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -25,7 +26,6 @@ const SERVER_EXE: &str = if cfg!(windows) {
 } else {
     "cv-studio-server"
 };
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(300);
 const SLOW_NOTICE_AFTER: Duration = Duration::from_secs(45);
 
 /// The scheme the app's page and requests go through.
@@ -42,23 +42,24 @@ fn app_url() -> tauri::Url {
     url.parse().expect("a valid URL")
 }
 
-/// The router once the worker is up, and the worker, to stop it on exit.
+/// The app once it is open, and its worker from before then, to stop it on
+/// exit whenever that is.
 #[derive(Default)]
 struct Core {
-    router: Mutex<Option<Arc<Router>>>,
+    app: Mutex<Option<App>>,
     worker: Mutex<Option<Arc<Worker>>>,
 }
 
 impl Core {
     fn router(&self) -> Option<Arc<Router>> {
-        self.router
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        let app = self.app.lock().unwrap_or_else(|e| e.into_inner());
+        app.as_ref().map(|app| app.router.clone())
     }
 
     fn stop(&self) {
-        self.router.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(app) = self.app.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            app.close();
+        }
         if let Some(w) = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take() {
             w.stop();
         }
@@ -90,32 +91,12 @@ fn locate_server(app: &tauri::AppHandle) -> Option<PathBuf> {
 fn worker_spec(app: &tauri::AppHandle) -> Option<WorkerSpec> {
     #[cfg(debug_assertions)]
     if let Some(python) = std::env::var_os("CVSTUDIO_PYTHON") {
-        let server = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../server");
-        let mut spec = WorkerSpec::new(python).arg(server.join("server_main.py"));
-        spec.cwd = Some(server);
-        return Some(with_worker_args(spec));
+        return Some(cvstudio_app::worker_of_checkout(python));
     }
     let exe = locate_server(app)?;
     let mut spec = WorkerSpec::new(&exe);
     spec.cwd = exe.parent().map(PathBuf::from);
-    Some(with_worker_args(spec))
-}
-
-fn with_worker_args(spec: WorkerSpec) -> WorkerSpec {
-    let mut spec = spec
-        .arg("--worker")
-        .arg("--parent-pid")
-        .arg(std::process::id().to_string())
-        .arg("--app-version")
-        .arg(env!("CARGO_PKG_VERSION"));
-    if let Ok(t) = SystemTime::now().duration_since(UNIX_EPOCH) {
-        spec = spec.arg("--spawned-at").arg(t.as_millis().to_string());
-    }
-    if let Some(ws) = std::env::var_os("CVSTUDIO_WORKSPACE") {
-        spec = spec.arg("--workspace").arg(ws);
-    }
-    spec.ready_timeout = STARTUP_TIMEOUT;
-    spec
+    Some(cvstudio_app::worker(spec))
 }
 
 /// Answer one request to the `cvs` scheme, through the core.
@@ -230,7 +211,7 @@ fn launch(handle: tauri::AppHandle, window: WebviewWindow) {
             );
             return;
         };
-        let worker = Arc::new(Worker::new(spec));
+        let worker = Arc::new(Worker::new(spec, cvstudio_app::workspace()));
         if let Some(core) = handle.try_state::<Core>() {
             *core.worker.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker.clone());
         }
@@ -253,16 +234,14 @@ fn launch(handle: tauri::AppHandle, window: WebviewWindow) {
             });
             done
         };
-        let started = worker.start();
+        let opened = cvstudio_app::open(worker, None);
         slow.store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Err(e) = started {
-            show_error(&window, &format!("The renderer could not start: it {e}."));
-            return;
-        }
-
-        let router = Arc::new(api::router(worker));
+        let app = match opened {
+            Ok(app) => app,
+            Err(why) => return show_error(&window, &why),
+        };
         if let Some(core) = handle.try_state::<Core>() {
-            *core.router.lock().unwrap_or_else(|e| e.into_inner()) = Some(router);
+            *core.app.lock().unwrap_or_else(|e| e.into_inner()) = Some(app);
         }
         let _ = window.navigate(app_url());
     });
@@ -306,13 +285,14 @@ fn main() {
             // Development escape hatch, debug builds only: attach to a dev
             // server already running, and let that page use the window.
             //     python server/dev.py --no-open
-            //     CVSTUDIO_DEV_URL=http://127.0.0.1:8722 cargo run
+            //     CVSTUDIO_DEV_URL='<the address it says>' cargo run
             #[cfg(debug_assertions)]
             if let Ok(dev_url) = std::env::var("CVSTUDIO_DEV_URL") {
-                let url = format!("{}/", dev_url.trim_end_matches('/'));
+                let url: tauri::Url = dev_url.parse()?;
+                let site = url.origin().ascii_serialization();
                 app.add_capability(
                     tauri::ipc::CapabilityBuilder::new("dev-server")
-                        .remote(format!("{url}*"))
+                        .remote(format!("{site}/*"))
                         .window("main")
                         .permission("core:default")
                         .permission("core:window:allow-minimize")
@@ -323,7 +303,7 @@ fn main() {
                         .permission("core:window:allow-set-title"),
                 )?;
                 let w = window.clone();
-                std::thread::spawn(move || navigate_to(&w, &url));
+                std::thread::spawn(move || navigate_to(&w, url.as_str()));
                 return Ok(());
             }
 

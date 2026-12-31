@@ -8,16 +8,27 @@
    view the tool's input and result, and keeps a log of everything the view
    asks for (window.LOG), so a check or a person can see what would reach the
    chat. */
-const {spawn} = require("child_process");
-const path = require("path");
+const {spawn, execFileSync} = require("child_process");
+const fs = require("fs"), path = require("path");
 
 const SERVER = path.resolve(__dirname, "..");
 const APPS = {"io.modelcontextprotocol/ui": {mimeTypes: ["text/html;profile=mcp-app"]}};
 
+/* Where everything is for this run, and nothing of it the real app's: see
+   checks/app.py. Deleted when this ends. */
+let place = null;
+function setUp(...wants) {
+  if (place && !wants.length) return place;
+  place = JSON.parse(execFileSync(process.env.PYTHON || "python", [path.join(__dirname, "app.py"), ...wants],
+    {encoding: "utf-8", maxBuffer: 1 << 24}));
+  const root = place.root;
+  process.on("exit", () => { try { fs.rmSync(root, {recursive: true, force: true}); } catch (e) {} });
+  return place;
+}
+
 function mcp(workspace) {
-  const p = spawn(process.env.PYTHON || "python",
-    ["server_main.py", "--mcp", "--workspace", workspace, "--client", "claude"],
-    {cwd: SERVER, env: {...process.env, PYTHONIOENCODING: "utf-8"}});
+  const {env, mcp: program} = setUp();
+  const p = spawn(program, ["--workspace", workspace, "--client", "claude"], {env});
   let buf = "", n = 0;
   const waiting = new Map();
   p.stdout.on("data", d => {
@@ -196,4 +207,4 @@ async function proxyCall(c, q, r) {
   r.end(JSON.stringify(res.result || {isError: true, content: [{type: "text", text: (res.error || {}).message || "error"}]}));
 }
 
-module.exports = {mcp, session, hostPage, browser, proxyCall, js, THEMES, APPS, SERVER};
+module.exports = {setUp, mcp, session, hostPage, browser, proxyCall, js, THEMES, APPS, SERVER};

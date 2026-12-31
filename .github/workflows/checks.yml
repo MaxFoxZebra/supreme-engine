@@ -1,8 +1,8 @@
 name: Checks
 
 # Every push to main and every pull request, before anything is tagged: the
-# static audit, the scripts parsing, the Python checks, the MCP server spoken
-# to over stdio, and the browser flows against a running app. The release
+# static audit, the scripts parsing, the Rust tests, the checks against the
+# running app, the MCP server spoken to over stdio, and the browser flows. The release
 # workflow builds; this one says whether what it would build works.
 #
 # Pushes to other branches are left to their pull request: a commit pushed to
@@ -59,19 +59,6 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
-      # Both languages write the tracker's files, and lock them in their own
-      # way on each system.
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-
-      - name: The Rust tracker against the Python one
-        env:
-          PYTHONUTF8: "1"
-        run: |
-          pip install "ruamel.yaml==0.19.1" "tzdata==2026.4"
-          python ../server/checks/coretest.py
-
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -80,12 +67,6 @@ jobs:
         working-directory: server
     steps:
       - uses: actions/checkout@v5
-
-      # The app's data folder (fonts, preferences, sample data) inside the
-      # runner's scratch space. The runner context is not available to a
-      # job-level env, hence a step.
-      - name: Scratch data folder
-        run: echo "XDG_DATA_HOME=$RUNNER_TEMP/data" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v6
         with:
@@ -98,14 +79,24 @@ jobs:
       - name: Install the server's dependencies (the release's pins)
         run: |
           python -m pip install --upgrade pip
-          pip install --only-binary=:all: cryptography
-          pip install "rendercv[full]==2.8" "ruamel.yaml==0.19.1" "mcp==2.2.0" \
+          pip install "rendercv[full]==2.8" "ruamel.yaml==0.19.1" \
             "pypdf==6.19.0" "tzdata==2026.4"
           # For the checks only: phototest makes its test JPEGs with it,
           # greytest reads the model's page image back with it, and themetest
           # reads PDFs by position the way some ATS do. The app itself is
           # built without either.
           pip install pillow "pdfminer.six==20260107"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # The app without its window, and the MCP server: what the checks start.
+      # Neither needs a webview.
+      - name: Build the app and the MCP server
+        run: cargo build --manifest-path ../src-tauri/Cargo.toml -p cvstudio-app -p cvstudio-mcp
 
       - name: Scripts parse
         run: python checks/jscheck.py
@@ -158,16 +149,11 @@ jobs:
       - name: The application lifecycle
         run: python checks/lifecycletest.py
 
-      - name: The assistant (a stand-in Claude Code)
+      - name: The assistant (a stand-in Claude Code and OpenAI)
         run: python checks/assistanttest.py
 
-      - name: The worker the desktop app talks to over a pipe
+      - name: The worker the app talks to over a pipe
         run: python checks/workertest.py
-
-      - name: The Rust tracker against the Python one, and through the app
-        run: |
-          cargo build --manifest-path ../src-tauri/Cargo.toml -p cvstudio-core
-          python checks/coretest.py
 
       - name: The connector and the skills
         run: python checks/connectortest.py
@@ -220,14 +206,13 @@ jobs:
           python checks/i18nserver.py
 
       - name: MCP over stdio
-        run: |
-          mkdir -p "$RUNNER_TEMP/mcp-ws"
-          python checks/mcpclient.py python server_main.py --mcp --workspace "$RUNNER_TEMP/mcp-ws"
+        run: python checks/mcpclient.py
 
       - name: Browser flows
         run: |
-          mkdir -p "$RUNNER_TEMP/flow-ws"
-          python studio.py --port 8750 --token t --workspace "$RUNNER_TEMP/flow-ws" \
+          mkdir -p "$RUNNER_TEMP/flow-ws" "$RUNNER_TEMP/home"
+          HOME="$RUNNER_TEMP/home" CVSTUDIO_DATA_DIR="$RUNNER_TEMP/data" CVSTUDIO_PYTHON="$(which python)" \
+            ../src-tauri/target/debug/cvstudio-serve --port 8750 --token t --workspace "$RUNNER_TEMP/flow-ws" \
             > "$RUNNER_TEMP/server.log" 2>&1 &
           google-chrome --headless=new --disable-gpu --no-sandbox --hide-scrollbars \
             --window-size=1440,960 --remote-debugging-port=9333 \

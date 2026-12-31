@@ -2,190 +2,131 @@
 and a way back to any of them.
 
     python checks/historytest.py
-
-In the process first, the way the app's writes reach it; then through the MCP
-server as a client, the way an AI client's do.
 """
 
 from __future__ import annotations
 
 import os
-import sys
-import tempfile
 import time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE / "checks"))
-os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp()
-os.environ["LOCALAPPDATA"] = os.environ["XDG_DATA_HOME"]
+from app import App, Checks, Mcp
 
-import studio  # noqa: E402
-
-fails = 0
+check = Checks("history")
+CV = "profile/my-cv.yaml"
 
 
-def check(name: str, ok: bool, detail: str = "") -> None:
-    global fails
-    print(f"  {'ok  ' if ok else 'FAIL'}  {name}{'  -> ' + str(detail) if detail else ''}")
-    fails += not ok
-
-
-def bump(p: Path, text: str) -> None:
-    """Write, and move the clock on so the change is seen even on a file
-    system that keeps mtimes coarsely."""
+def outside(p: Path, text: str) -> None:
+    """A change made in another program, seen even on a file system that keeps
+    times coarsely."""
     p.write_text(text, encoding="utf-8")
-    t = time.time() + 2 + bump.n
-    bump.n += 2
+    t = time.time() + 5
     os.utime(p, (t, t))
 
 
-bump.n = 0
+def main() -> int:
+    with App() as app, app.mcp() as ai:
+        the_app(app, ai)
+        an_ai_client(app, ai)
+        samples(app)
+    return check.done()
 
 
-def in_process() -> None:
-    ws = Path(tempfile.mkdtemp()) / "My CVs"
-    studio.WORKSPACE = ws
-    studio.bootstrap(ws)
-    cv = next((ws / "profile").glob("*.yaml"))
-    rel = studio.rel(cv)
-    original = cv.read_text(encoding="utf-8")
-
-    print("Where history begins")
-    studio.note_history("elsewhere")
-    h = studio.history_of(rel)
-    check("the first look keeps every file as it is", len(h["versions"]) == 1
-          and h["versions"][0]["who"] == "start", h["versions"])
-    check("it is kept outside the workspace", not str(studio.history_dir()).startswith(str(ws)),
-          studio.history_dir())
-    check("nothing changed is nothing kept", studio.note_history("you", tool="save") == 0)
+def the_app(app: App, ai: Mcp) -> None:
+    cv = app.ws / CV
+    read = lambda: cv.read_text(encoding="utf-8")
+    of = lambda rel=CV: app.get("/api/history", path=rel)
+    who = lambda rel=CV: [(v["who"], v.get("tool")) for v in of(rel)["versions"]]
+    name = lambda n: app.post("/api/save", {"path": CV, "patches": [{"path": ["cv", "name"], "value": n}]})
+    diff = lambda v, **q: app.get("/api/history/diff", path=CV, id=v["id"], **q)
+    lines = lambda d, t: [ln["text"] for ln in d["lines"] if ln["t"] == t]
 
     print("Who changed what")
-    bump(cv, original.replace("Your Name", "Max Bidault"))
-    studio.note_history("claude", agent="Claude Desktop", tool="write_cv")
-    bump(cv, original.replace("Your Name", "Maxime Bidault"))
-    studio.note_history("you", tool="save")
-    bump(cv, original.replace("Your Name", "Maxime B."))
-    studio.note_history("you", tool="save")
-    h = studio.history_of(rel)
-    who = [(v["who"], v["tool"]) for v in h["versions"]]
-    check("an AI client's change is its own version, named", ("claude", "write_cv") in who, who)
-    check("your saves a moment apart are one version", who.count(("you", "save")) == 1, who)
-    check("newest first", h["versions"][0]["who"] == "you" and h["versions"][-1]["who"] == "start", who)
-    mine = h["versions"][0]
+    r = ai.call("edit_cv_fields", path=CV, edits=[{"path": ["cv", "name"], "value": "Alex M."}])
+    check("an AI client's edit goes through", not r.get("isError"), r)
+    name("Alex Moreau")
+    name("A. Moreau")
+    check("its change is its own version, named", ("claude", "edit_cv_fields") in who(), who())
+    check("your saves a moment apart are one version", [w for w, _ in who()].count("you") == 1, who())
+    check("newest first", who()[0][0] == "you" and who()[-1][0] == "start", who())
+    check("it is kept outside the workspace", (app.data / "history").is_dir() and not list(app.ws.rglob("history*")))
+    mine = of()["versions"][0]
     check("and it says when it began", bool(mine.get("since")), mine)
     check("and how many lines it moved", mine["lines"] == {"added": 1, "removed": 1}, mine["lines"])
-
-    bump(cv, cv.read_text(encoding="utf-8").replace("Maxime B.", "Maxime Bidault"))
-    studio.note_history("elsewhere")
-    check("a change made outside CV Studio is kept as such",
-          studio.history_of(rel)["versions"][0]["who"] == "elsewhere")
+    outside(cv, read().replace("A. Moreau", "Alexandre Moreau"))
+    name("Alexandre Moreau!")
+    check("a change made outside CV Studio is kept as such", [w for w, _ in who()][:2] == ["you", "elsewhere"], who())
 
     print("What a version changed")
-    claude = next(v for v in studio.history_of(rel)["versions"] if v["who"] == "claude")
-    d = studio.history_diff(rel, claude["id"])
-    adds = [ln["text"] for ln in d["lines"] if ln["t"] == "add"]
-    dels = [ln["text"] for ln in d["lines"] if ln["t"] == "del"]
-    check("against the version before it", any("Max Bidault" in x for x in adds)
-          and any("Your Name" in x for x in dels), (adds, dels))
+    theirs = next(v for v in of()["versions"] if v["who"] == "claude")
+    d = diff(theirs)
+    check("against the version before it", any("Alex M." in x for x in lines(d, "add"))
+          and any("Your Name" in x for x in lines(d, "del")), d)
     check("long unchanged runs are cut short", any(ln["t"] == "skip" for ln in d["lines"]))
-    now = studio.history_diff(rel, claude["id"], "now")
-    check("and against the file now", any("Maxime Bidault" in ln["text"] for ln in now["lines"]
-                                          if ln["t"] == "add"), now["summary"])
+    d = diff(theirs, against="now")
+    check("and against the file now", any("Alexandre Moreau!" in x for x in lines(d, "add")), d)
 
     print("Restoring")
-    studio.restore_version(rel, claude["id"])
-    check("puts the file back as that version", "Max Bidault" in cv.read_text(encoding="utf-8")
-          and "Maxime" not in cv.read_text(encoding="utf-8"))
-    vs = studio.history_of(rel)["versions"]
+    restore = lambda rel, v: app.ask("POST", "/api/history/restore", {"path": rel, "id": v})
+    restore(CV, theirs["id"])
+    check("puts the file back as that version", "Alex M." in read() and "Moreau" not in read())
+    vs = of()["versions"]
     check("is a version of its own, saying so", vs[0]["tool"] == "restore"
           and "Restored the version of" in (vs[0]["note"] or ""), vs[0])
     check("and loses nothing in between", any(v["who"] == "elsewhere" for v in vs))
-    try:
-        studio.restore_version(rel, "nope")
-        check("an unknown version is refused", False)
-    except ValueError:
-        check("an unknown version is refused", True)
+    check("an unknown version is refused", restore(CV, "nope").status == 400, restore(CV, "nope").status)
 
     print("Deleted, and back")
-    letter = studio.new_letter(None, "plain")["path"]
-    studio.note_history("you", tool="letter/new")
-    lp = ws / letter
-    bump(lp, lp.read_text(encoding="utf-8") + "\nA sentence worth keeping.\n")
-    studio.note_history("you", tool="save")
-    lp.unlink()
-    studio.note_history("you", tool="doc/delete")
-    vs = studio.history_of(letter)["versions"]
-    check("a deleted file says so", vs[0]["deleted"] and not studio.history_of(letter)["exists"], vs[0])
-    studio.restore_version(letter, vs[1]["id"])
-    check("and its last version brings it back", lp.is_file()
-          and "worth keeping" in lp.read_text(encoding="utf-8"))
+    letter = app.post("/api/letter/new", {"name": "plain"})["path"]
+    app.post("/api/save", {"path": letter, "body": "A sentence worth keeping."})
+    app.post("/api/doc/delete", {"path": letter})
+    vs = of(letter)["versions"]
+    check("a deleted file says so", vs[0]["deleted"] and not of(letter)["exists"], vs[0])
+    restore(letter, vs[1]["id"])
+    check("and its last version brings it back", (app.ws / letter).is_file()
+          and "worth keeping" in (app.ws / letter).read_text(encoding="utf-8"))
 
     print("Applications")
-    job = studio.jobstore.add_job(ws, {"company": "Scaleway", "title": "AI Evangelist"})
-    studio.note_history("claude", agent="Claude Desktop", tool="add_job")
-    studio.jobstore.update_job(ws, job["id"], {"status": "applied", "notes": "Sent on Monday"})
-    studio.note_history("you", tool="jobs/update")
-    name = studio.jobstore._find(ws, job["id"])[0]
-    path = f"tracker/{name}"
-    vs = studio.history_of(path)["versions"]
-    check("each change to an application is kept", [v["who"] for v in vs] == ["you", "claude"],
-          [v["who"] for v in vs])
-    recent = studio.history_recent()
-    lab = next((c.get("label") for c in recent if c["path"] == path), None)
-    check("recent changes name it by company and role", lab == "Scaleway, AI Evangelist", lab)
-    studio.restore_version(path, vs[1]["id"])
-    back = studio.jobstore.list_jobs(ws)[0]
+    ai.call("add_job", company="Scaleway", title="AI Evangelist")
+    job = app.jobs()[0]
+    app.post("/api/jobs/update", {"id": job["id"], "status": "applied", "notes": "Sent on Monday"})
+    path = next(f"tracker/{p.name}" for p in (app.ws / "tracker").glob("scaleway-*.yaml"))
+    check("each change to an application is kept", [w for w, _ in who(path)] == ["you", "claude"], who(path))
+    recent = app.get("/api/history/recent")["changes"]
+    label = next((c.get("label") for c in recent if c["path"] == path), None)
+    check("recent changes name it by company and role", label == "Scaleway, AI Evangelist", label)
+    restore(path, of(path)["versions"][1]["id"])
+    back = app.job(job["id"])
     check("and one can be restored", back["status"] == "pending" and not back.get("notes"), back)
 
-    print("Sample data")
-    sample_ws = studio.sample.folder()
-    studio.WORKSPACE = sample_ws
-    sample_ws.mkdir(parents=True, exist_ok=True)
-    check("is not kept", studio.note_history("you") == 0)
-    studio.WORKSPACE = ws
 
-
-def through_mcp() -> None:
-    from mcpclient import Client
+def an_ai_client(app: App, ai: Mcp) -> None:
     print("Through an AI client")
-    ws = Path(tempfile.mkdtemp()) / "ws"
-    c = Client(os.environ.get("PYTHON") or sys.executable,
-               [str(HERE / "server_main.py"), "--mcp", "--workspace", str(ws), "--client", "claude"])
-    try:
-        c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                              "clientInfo": {"name": "claude-ai", "version": "1"}})
-        c.send("notifications/initialized", {}, notify=True)
-        tools = {t["name"]: t for t in c.send("tools/list", {})["result"]["tools"]}
-        check("the history tools are listed", {"file_history", "restore_version"} <= set(tools))
-        check("file_history only reads",
-              (tools.get("file_history", {}).get("annotations") or {}).get("readOnlyHint") is True)
-        call = lambda name, args: c.send("tools/call", {"name": name, "arguments": args})["result"]
-        cvp = "profile/my-cv.yaml"
-        r = call("edit_cv_fields", {"path": cvp, "edits": [{"path": ["cv", "name"], "value": "Maxime Bidault"}]})
-        check("an edit goes through", not r.get("isError"), r)
-        text = call("file_history", {"path": cvp})["content"][0]["text"]
-        check("and is in the history as the client's", "edit_cv_fields" in text and "by" in text, text)
-        vid = next(line.split()[1] for line in text.splitlines() if "as it was when history began" in line)
-        diff = call("file_history", {"path": cvp, "version_id": vid})["content"][0]["text"]
-        check("a version's changes can be read", "lines against the version before" in diff, diff[:200])
-        r = call("restore_version", {"path": cvp, "version_id": vid})
-        check("a CV can be restored", not r.get("isError")
-              and "Your Name" in (ws / cvp).read_text(encoding="utf-8"), r)
-        call("add_job", {"company": "Acme", "title": "Engineer"})
-        path = next(f"tracker/{p.name}" for p in (ws / "tracker").glob("*.yaml"))
-        jtext = call("file_history", {"path": path})["content"][0]["text"]
-        vid = jtext.splitlines()[1].split()[1]
-        r = call("restore_version", {"path": path, "version_id": vid})
-        check("an application is not restored by a model", bool(r.get("isError")), r)
-    finally:
-        c.close()
+    tools = ai.tools()
+    check("the history tools are listed", {"file_history", "write_cv"} <= set(tools))
+    check("file_history only reads",
+          (tools.get("file_history", {}).get("annotations") or {}).get("readOnlyHint") is True)
+    text = ai.text("file_history", path=CV)
+    check("it sees its own changes", "edit_cv_fields" in text, text)
+    vid = next(line.split()[1] for line in text.splitlines() if "as it was when history began" in line)
+    theirs = next(line.split()[1] for line in text.splitlines() if "edit_cv_fields" in line)
+    diff = ai.text("file_history", path=CV, version_id=theirs)
+    check("a version's changes can be read", "lines against the version before" in diff, diff[:200])
+    r = ai.call("write_cv", path=CV, version_id=vid)
+    check("a CV can be restored", not r.get("isError")
+          and "Your Name" in (app.ws / CV).read_text(encoding="utf-8"), r)
+    path = next(f"tracker/{p.name}" for p in (app.ws / "tracker").glob("*.yaml"))
+    vid = ai.text("file_history", path=path).splitlines()[1].split()[1]
+    r = ai.call("write_cv", path=path, version_id=vid)
+    check("an application is not restored by a model", bool(r.get("isError")), r)
+
+
+def samples(app: App) -> None:
+    print("Sample data")
+    app.sample(3)
+    app.post("/api/save", {"path": CV, "patches": [{"path": ["cv", "name"], "value": "Somebody"}]})
+    check("is not kept", app.get("/api/history", path=CV)["versions"] == [])
 
 
 if __name__ == "__main__":
-    in_process()
-    through_mcp()
-    print()
-    print("every history check passes" if not fails else f"{fails} history check(s) failed")
-    sys.exit(1 if fails else 0)
+    raise SystemExit(main())

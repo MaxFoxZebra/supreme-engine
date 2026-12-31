@@ -61,6 +61,8 @@ STANDARD_HEADINGS = {
 }
 
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+# The themes that set some sections beside the others.
+TWO_COLUMNS = {"duo", "sidebar"}
 PHONE = re.compile(r"(?:\+?\d[\s().-]?){8,}")
 PRIVATE_USE = re.compile("[\ue000-\uf8ff]")
 LIGATURES = re.compile("[\ufb00-\ufb06]")
@@ -107,9 +109,16 @@ def parse_checks(pages: list[str], data: dict) -> list[dict]:
             "The PDF has almost no text layer, so an ATS would see a blank "
             "page. This happens with CVs exported as images.")
         return out
-    add("ok", "text", f"{words} words read from the PDF",
-        "The text is real text, in a single column, which is what parsers "
-        "handle best.")
+    theme = str(((data or {}).get("design") or {}).get("theme") or "")
+    if theme in TWO_COLUMNS:
+        add("ok", "text", f"{words} words read from the PDF",
+            "The text is real text, in two columns. Most parsers read one "
+            "after the other; some mix the two. A theme with one column is "
+            "the safer choice where a machine reads first.")
+    else:
+        add("ok", "text", f"{words} words read from the PDF",
+            "The text is real text, in a single column, which is what parsers "
+            "handle best.")
 
     pua = PRIVATE_USE.findall(text)
     if pua:

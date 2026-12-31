@@ -22,7 +22,7 @@ out = ["/* The interface in French, Spanish and Brazilian Portuguese.\n\n"
        "   collapsed), so a string is translated wherever it appears. I18N_RX holds\n"
        "   the ones with a number or a name in them, as patterns, tried in order.\n"
        "   Your documents, postings and notes are never run through this: see\n"
-       "   I18N_SKIP in studio.py.\n\n"
+       "   I18N_SKIP in js/core.js.\n\n"
        "   Written by i18n/build.py from i18n/catalogue.py: edit that, not this. */",
        "window.I18N = {"]
 for lang, i in LANGS.items():

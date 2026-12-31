@@ -1,34 +1,54 @@
 //! Job applications: one YAML file each, in the workspace's tracker folder.
 //!
-//! The port of server/jobs.py, whose notes explain the format and why it is
-//! one. Python still reads and writes the same files (the MCP server does),
-//! so the two take the same lock, write the same text, and are compared by
-//! server/checks/coretest.py.
+//! CVs are documents and applications are records, but both are the user's, so
+//! both are plain files in the folder they own. An application is
+//! tracker/acme-backend-engineer-3f9a1c2e.yaml, readable and editable in any
+//! editor, and the workspace can sit in OneDrive, Dropbox, iCloud or Syncthing and
+//! follow them from one computer to the next. A database file could not: a sync
+//! client copies it whole, mid-write or from two machines at once, and the whole
+//! tracker goes with it. With a file each, the worst a sync conflict can do is
+//! leave two copies of one application, and the newer one is shown.
 //!
-//! What cannot be read with certainty as Python would read it is not guessed
-//! at: [`Error::Unsure`], and the request goes to the worker instead.
+//! What was read is kept in memory by each file's size, time and inode, so a list
+//! reads only the files that changed.
+//!
+//! Two processes write here, the app and an AI client's MCP server. Every write
+//! goes to a temporary file renamed into place, so a reader never sees half of
+//! one, and every read-modify-write holds a lock (on this machine, outside the
+//! workspace), so two status changes cannot both read the same history and drop
+//! one of its entries.
+//!
+//! A workspace from before this kept its applications in applications.db. The
+//! first read moves them out into files and the database into .trash.
+//!
+//! What cannot be read with certainty is not guessed at: [`Error::Unsure`].
 
-mod files;
+pub mod files;
+mod legacy;
 pub mod lifecycle;
 mod record;
-mod report;
+pub mod report;
 pub mod time;
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use crate::{paths, py};
+use crate::{paths, py, yaml};
+pub use files::DIR;
 use files::{Files, Snapshot};
-pub use record::{match_score, Record};
+pub use record::{clean_match, clean_people, match_score, rescored, stored, waiting_round, Record};
 
 pub const TRASH_DAYS: i64 = 30;
 
 #[derive(Debug)]
 pub enum Error {
-    /// Something here is better left to Python: what.
+    /// Something here is not as it should be, and nothing was done: what.
     Unsure(String),
+    /// It is not for whoever asked to read or to change.
+    Denied(String),
+    /// What it is about is not there.
+    Missing(String),
     /// What was asked for cannot be done, in words for whoever asked.
     Bad(String),
     Io(std::io::Error),
@@ -40,10 +60,22 @@ impl From<std::io::Error> for Error {
     }
 }
 
+impl From<yaml::Unsure> for Error {
+    fn from(e: yaml::Unsure) -> Self {
+        // Not even ruamel can read it: there is nobody left to ask.
+        match e.1 {
+            true => Error::Bad(e.0),
+            false => Error::Unsure(e.0),
+        }
+    }
+}
+
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Error::Unsure(s) | Error::Bad(s) => f.write_str(s),
+            Error::Unsure(s) | Error::Bad(s) | Error::Denied(s) | Error::Missing(s) => {
+                f.write_str(s)
+            }
             Error::Io(e) => e.fmt(f),
         }
     }
@@ -108,15 +140,28 @@ impl Tracker {
         Ok(rows)
     }
 
-    /// Applications that are in more than one file, by id: the files that are
-    /// not the one shown.
-    pub fn conflicts(&self, ws: &Path) -> Result<BTreeMap<String, Vec<String>>> {
-        Ok(self.files.scan(ws)?.conflicts)
+    /// One application.
+    pub fn get(&self, ws: &Path, id: &str) -> Result<Record> {
+        let s = self.files.scan(ws)?;
+        let (_, rec) = s.find(id).ok_or_else(no_such_job)?;
+        Ok(record::row(rec))
     }
 
     /// A fingerprint of the folder, to notice a change made elsewhere.
     pub fn stamp(&self, ws: &Path) -> Result<String> {
         Ok(self.files.scan(ws)?.stamp())
+    }
+
+    /// The file an application is in, as the workspace names it.
+    pub fn file_of(&self, ws: &Path, id: &str) -> Result<Option<String>> {
+        let s = self.files.scan(ws)?;
+        Ok(s.find(id).map(|(name, _)| format!("{DIR}/{name}")))
+    }
+
+    /// Put an application's file back as it once was, text and all.
+    pub fn put_text(&self, ws: &Path, file: &str, text: &str) -> Result<()> {
+        let _held = self.files.lock(ws)?;
+        Ok(paths::write_whole(&ws.join(file), text)?)
     }
 
     /// `detect` names the language of a posting, for when nobody said.
@@ -174,8 +219,18 @@ impl Tracker {
         Ok(record::row(job))
     }
 
-    /// Set stored fields exactly as given: no history, no time stamped. For
-    /// the sample data, which makes up a past.
+    /// Write whole applications as they are given, with the past they come
+    /// with: the sample data.
+    pub fn put_all(&self, ws: &Path, jobs: &[Record]) -> Result<()> {
+        let held = self.files.lock(ws)?;
+        for job in jobs {
+            storable(job)?;
+            self.files.put(ws, &files::new_name(ws, job), job, &held)?;
+        }
+        Ok(())
+    }
+
+    /// Set stored fields exactly as given: no history, no time stamped.
     pub fn set_stored(&self, ws: &Path, id: &str, fields: &Record) -> Result<Record> {
         let held = self.files.lock(ws)?;
         let s = self.files.scan(ws)?;
@@ -250,10 +305,7 @@ impl Tracker {
         let old = files::trash(ws)?;
         let mut rec = Record::clone(rec);
         rec.insert("deleted_at".into(), json!(time::now()));
-        paths::write_whole(
-            &ws.join(files::TRASH_DIR).join(name),
-            &record::to_yaml(&rec),
-        )?;
+        paths::write_whole(&ws.join(files::TRASH_DIR).join(name), record::to_yaml(&rec))?;
         remove(&ws.join(files::DIR).join(name))?;
         let cutoff = std::time::SystemTime::now()
             - std::time::Duration::from_secs(TRASH_DAYS as u64 * 86400);

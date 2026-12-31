@@ -1,29 +1,24 @@
 //! The tracker folder: one YAML file an application, and the lock every
-//! writer on this machine takes, here and in Python.
-//!
-//! What was read is kept in memory by each file's size, time and inode, so a
-//! list reads only the files that changed. Python also keeps that on disk
-//! because it parses slowly; here there is no need.
+//! writer on this machine takes.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::{self, File};
-use std::io;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
-use unicode_general_category::{get_general_category, GeneralCategory as G};
 use unicode_normalization::UnicodeNormalization;
 
 use super::record::{self, Record};
 use super::{time, Error};
-use crate::{paths, py, yaml};
+use crate::place::{self, sha1_hex, Guard};
+use crate::{paths, py, workspace, yaml};
 
 pub const DIR: &str = "tracker";
 pub const TRASH_DIR: &str = ".trash/tracker";
-const LEGACY_DB: &str = "applications.db";
+pub const LEGACY_DB: &str = "applications.db";
 
 /// A file as it was when read: time in nanoseconds, size, inode.
 type Sig = (i128, u64, u64);
@@ -37,8 +32,6 @@ type Seen = BTreeMap<String, (Sig, Read)>;
 pub struct Snapshot {
     /// The applications, by the first file name each id was seen under.
     pub jobs: Vec<(String, Arc<Record>)>,
-    /// Files holding an application another file holds newer, by id.
-    pub conflicts: BTreeMap<String, Vec<String>>,
     sigs: Vec<(String, Sig)>,
 }
 
@@ -56,16 +49,8 @@ impl Snapshot {
         for (name, (t, size, ino)) in &self.sigs {
             h.update(format!("{name}:[{t}, {size}, {ino}];"));
         }
-        format!("{}:{}", self.jobs.len(), &hex(&h.finalize())[..16])
+        format!("{}:{}", self.jobs.len(), &place::hex(&h.finalize())[..16])
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn sha1_hex(s: &str) -> String {
-    hex(&Sha1::digest(s.as_bytes()))
 }
 
 fn sig(m: &fs::Metadata) -> Sig {
@@ -91,11 +76,13 @@ fn parse(path: &Path, name: &str, m: &fs::Metadata) -> Read {
     let Ok(text) = fs::read_to_string(path) else {
         return Ok(None);
     };
-    let Value::Object(mut rec) = yaml::load(&text).map_err(|e| format!("{name}: {}", e.0))? else {
-        return Ok(None);
+    let mut rec = match yaml::load(&text) {
+        Ok(Value::Object(rec)) => rec,
+        Ok(_) | Err(yaml::Unsure(_, true)) => return Ok(None),
+        Err(e) => return Err(format!("{name}: {}", e.0)),
     };
     let id = match rec.get("id") {
-        Some(Value::Array(_) | Value::Object(_)) => return Err(format!("{name}: an odd id")),
+        Some(Value::Array(_) | Value::Object(_)) => String::new(),
         id => py::text(id),
     };
     rec.insert(
@@ -108,7 +95,7 @@ fn parse(path: &Path, name: &str, m: &fs::Metadata) -> Read {
             rec.insert(k.into(), json!(stamp));
         }
     }
-    record::expected_shape(&rec).map_err(|e| format!("{name}: {e}"))?;
+    record::mend(&mut rec);
     Ok(Some(Arc::new(rec)))
 }
 
@@ -116,15 +103,6 @@ fn parse(path: &Path, name: &str, m: &fs::Metadata) -> Read {
 pub struct Files {
     index_dir: PathBuf,
     mem: Mutex<HashMap<PathBuf, Seen>>,
-}
-
-/// Held while reading, changing and writing back. Letting go of it unlocks.
-pub struct Guard(File);
-
-impl Drop for Guard {
-    fn drop(&mut self) {
-        let _ = self.0.unlock();
-    }
 }
 
 impl Files {
@@ -139,40 +117,36 @@ impl Files {
     /// lock file Python takes, locked the same way (flock, or the file's
     /// first byte on Windows, which locking all of it covers).
     pub fn lock(&self, ws: &Path) -> Result<Guard, Error> {
-        fs::create_dir_all(&self.index_dir)?;
-        let f = File::options()
-            .read(true)
-            .append(true)
-            .create(true)
-            .open(self.index_dir.join(format!("{}.lock", key(ws)?)))?;
-        loop {
-            match f.lock() {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                done => break done?,
-            }
-        }
-        Ok(Guard(f))
+        let name = format!("{}.lock", place::key(ws)?);
+        Ok(place::lock(&self.index_dir.join(name))?)
     }
 
     /// The folder as it is now, reading only the files that changed.
     pub fn scan(&self, ws: &Path) -> Result<Snapshot, Error> {
         if ws.join(LEGACY_DB).exists() {
             return Err(Error::Unsure(
-                "applications.db is still to be moved out of".into(),
+                "The applications are still in applications.db, from an older version. Start \
+                 CV Studio again to move them."
+                    .into(),
             ));
         }
+        self.scan_beside(ws)
+    }
+
+    /// The same, whatever a database there still holds.
+    pub fn scan_beside(&self, ws: &Path) -> Result<Snapshot, Error> {
         let mut mem = self.mem.lock().unwrap_or_else(|e| e.into_inner());
         let old = mem.entry(ws.to_path_buf()).or_default();
         let mut seen = Seen::new();
         for e in fs::read_dir(ws.join(DIR)).into_iter().flatten().flatten() {
             let Ok(name) = e.file_name().into_string() else {
-                return Err(Error::Unsure("a file name that is not text".into()));
+                continue;
             };
             if name.starts_with('.') || !(name.ends_with(".yaml") || name.ends_with(".yml")) {
                 continue;
             }
             let path = e.path();
-            // Follows a link, as Python does.
+            // Follows a link.
             let Ok(m) = fs::metadata(&path) else { continue };
             if !m.is_file() {
                 continue;
@@ -192,7 +166,7 @@ impl Files {
     pub fn put(&self, ws: &Path, name: &str, rec: &Record, _held: &Guard) -> Result<(), Error> {
         Ok(paths::write_whole(
             &ws.join(DIR).join(name),
-            &record::to_yaml(rec),
+            record::to_yaml(rec),
         )?)
     }
 }
@@ -203,7 +177,6 @@ impl Files {
 fn snapshot(seen: &Seen) -> Result<Snapshot, Error> {
     let mut jobs: Vec<(String, Arc<Record>)> = Vec::new();
     let mut at: HashMap<&str, usize> = HashMap::new();
-    let mut conflicts: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (name, (_, read)) in seen {
         let rec = match read {
             Ok(Some(rec)) => rec,
@@ -224,16 +197,12 @@ fn snapshot(seen: &Seen) -> Result<Snapshot, Error> {
                 std::cmp::Reverse(n.chars().count()),
             )
         };
-        let drop = if rank(name, rec) > rank(&jobs[i].0, &jobs[i].1) {
-            std::mem::replace(&mut jobs[i], (name.clone(), rec.clone())).0
-        } else {
-            name.clone()
-        };
-        conflicts.entry(id.to_string()).or_default().push(drop);
+        if rank(name, rec) > rank(&jobs[i].0, &jobs[i].1) {
+            jobs[i] = (name.clone(), rec.clone());
+        }
     }
     Ok(Snapshot {
         jobs,
-        conflicts,
         sigs: seen.iter().map(|(n, (s, _))| (n.clone(), *s)).collect(),
     })
 }
@@ -247,10 +216,9 @@ pub fn trash(ws: &Path) -> Result<Vec<(PathBuf, Record)>, Error> {
         .flatten()
     {
         let Ok(name) = e.file_name().into_string() else {
-            return Err(Error::Unsure("a file name that is not text".into()));
+            continue;
         };
-        let yaml = name.ends_with("ml") && name[..name.len() - 2].contains(".y");
-        if name.starts_with('.') || !yaml {
+        if name.starts_with('.') || !workspace::is_yaml(&name) {
             continue;
         }
         let path = e.path();
@@ -300,102 +268,6 @@ pub fn new_name(ws: &Path, rec: &Record) -> String {
         return format!("{stem}-{}{more}.yaml", py::head(&id, 8));
     }
     name
-}
-
-/// What a workspace's lock is called: the folder's name and a hash of its
-/// real path, exactly as `_key` in server/jobs.py has it.
-fn key(ws: &Path) -> Result<String, Error> {
-    let real = real_path(ws)?;
-    let text = real
-        .to_str()
-        .ok_or_else(|| Error::Unsure("a folder name that is not text".into()))?;
-    let name = real
-        .file_name()
-        .map(|n| n.to_string_lossy())
-        .unwrap_or_default();
-    let safe: String = name
-        .chars()
-        .map(|c| {
-            if is_alnum(c) || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .take(40)
-        .collect();
-    let safe = if safe.is_empty() { "workspace" } else { &safe };
-    Ok(format!("{safe}-{}", &sha1_hex(text)[..10]))
-}
-
-/// Python's `str.isalnum`: a letter or a number, and not the marks that Rust
-/// counts as alphabetic.
-fn is_alnum(c: char) -> bool {
-    matches!(
-        get_general_category(c),
-        G::UppercaseLetter
-            | G::LowercaseLetter
-            | G::TitlecaseLetter
-            | G::ModifierLetter
-            | G::OtherLetter
-            | G::DecimalNumber
-            | G::LetterNumber
-            | G::OtherNumber
-    )
-}
-
-#[cfg(windows)]
-fn real_path(p: &Path) -> io::Result<PathBuf> {
-    let full = dunce::canonicalize(p)?;
-    // Python writes a network folder as \\server\share.
-    Ok(
-        match full.to_str().and_then(|s| s.strip_prefix(r"\\?\UNC\")) {
-            Some(rest) => PathBuf::from(format!(r"\\{rest}")),
-            None => full,
-        },
-    )
-}
-
-/// Links followed and dots taken out, and nothing else: the system's own
-/// version also corrects the case on a Mac, which Python's does not, and the
-/// two have to agree on the lock's name.
-#[cfg(not(windows))]
-fn real_path(p: &Path) -> io::Result<PathBuf> {
-    use std::path::Component;
-    let full = std::path::absolute(p)?;
-    let mut todo: Vec<std::ffi::OsString> = parts(&full);
-    let mut out = PathBuf::from("/");
-    let mut links = 0;
-    fn parts(p: &Path) -> Vec<std::ffi::OsString> {
-        let mut v: Vec<_> = p
-            .components()
-            .filter(|c| matches!(c, Component::Normal(_) | Component::ParentDir))
-            .map(|c| c.as_os_str().to_owned())
-            .collect();
-        v.reverse();
-        v
-    }
-    while let Some(part) = todo.pop() {
-        if part == ".." {
-            out.pop();
-            continue;
-        }
-        let next = out.join(&part);
-        match fs::read_link(&next) {
-            Ok(target) => {
-                links += 1;
-                if links > 64 {
-                    return Err(io::Error::other("too many links"));
-                }
-                if target.is_absolute() {
-                    out = PathBuf::from("/");
-                }
-                todo.extend(parts(&target));
-            }
-            Err(_) => out = next,
-        }
-    }
-    Ok(out)
 }
 
 #[cfg(test)]

@@ -8,6 +8,51 @@ release notes on GitHub and the text the app shows when an update is waiting.
 A version with no section here falls back to the commit subjects since the last
 tag, so a release is never published with nothing said about it.
 
+## 0.51.0
+
+- CV Studio's core is rewritten in Rust: applications, history, reviews, job
+  scans, backups, search and documents. Python now only draws the pages and
+  edits CV files. Your files stay as they are, with nothing to convert.
+- The app no longer runs a web server on your computer. Its window talks to it
+  directly. Only the "Save to CV Studio" bookmark still has a small listener,
+  which can save a posting and nothing else. The HTTP API for scripts went with
+  the server, and its page in Settings; the connector does the same things.
+- The connector AI clients use is a new program with the same tools and views.
+  Clients set up before keep working, and the app points them at the new one
+  the first time it opens.
+- In clients that support it, you can attach your CVs, letters and
+  applications to a message, and CV Studio asks you directly before it
+  replaces a posting or adds a second application at the same company.
+- Your base CV stays your base CV once you tailor or translate it. Before, the
+  first copy left CV Studio saying you had none.
+- A tailored CV that names an employer, title, date or number your base CV does
+  not have is pointed out, to Claude and in the app, so nothing made up slips
+  through.
+- An AI client cannot move an application, or add one as already sent, before
+  you say yes. Clients that can ask you directly do.
+- An AI client that filters by something that does not exist, or misspells a CV
+  field, is told so instead of getting a wrong answer.
+- In the PDF, a job's dates now come right after its title in every theme, which
+  is the order applicant tracking systems read. The page looks the same.
+- French CVs print "févr. 2022" and "Langues :", and Spanish and Portuguese
+  months are written as they should be.
+- In a letter, your LinkedIn address no longer breaks in two at a hyphen, and
+  the text is aligned as in your CV.
+- The Claude extension starts on a Mac again. Before, it stopped at once with
+  "Failed to load Python shared library". Install the new one over the old.
+- Your job search's numbers no longer freeze in the chat in French.
+- The connector has 26 tools instead of 38, and shorter instructions, so each
+  request to your AI client carries less text. Nothing it could do is gone. If
+  you wrote your own prompt naming a tool, these changed: `job_alerts` and
+  `calendar` are `today`; `list_cvs` and `design_options` are `workspace_info`;
+  `create_letter` is `write_letter`; `job_scans` is `list_jobs`; `save_person`
+  and `set_company_logo` are `update_job_tracking`; `get_interview_prep` is
+  `read_job`; `restore_version` is `write_cv`; and the three translation tools
+  are `translate_cv`. Scripts that call the old names keep working until the
+  next release.
+- A CV that names no theme renders, in the default one.
+- A smaller download.
+
 ## 0.50.4
 
 - The contact phone SVG icon in theme headers is now the WhatsApp logo.

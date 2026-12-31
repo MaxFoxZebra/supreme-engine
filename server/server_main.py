@@ -1,36 +1,28 @@
-"""PyInstaller entry point for CV Studio's Python side.
+"""PyInstaller entry point for CV Studio's Python side: what draws the pages.
 
-One binary, three modes:
-  --mcp            speak MCP over stdio, for Claude Desktop and other AI clients
-  --worker         answer the desktop app over a pipe (worker.py): no port
-  (default)        run the local HTTP server, for development and scripts
+  --worker         answer the app, or an AI client's server, over a pipe
+                   (worker.py): no port
+  --mcp            what AI clients were told to start before 0.51: it hands
+                   over to the program that answers them now, beside this one
 """
-import time
+import multiprocessing
+import subprocess
+import sys
 
-STARTED = time.time()   # before any import of ours: how long those take is in the log
 
-import multiprocessing  # noqa: E402
-import sys  # noqa: E402
+def hand_over(args: list[str]) -> int:
+    from studio_core import connectors
+    program = connectors.mcp_program()
+    if not program.is_file():
+        print("CV Studio is not all here. Reinstall it.", file=sys.stderr)
+        return 1
+    return subprocess.call([str(program), *args])
+
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()   # a frozen app will fork-bomb itself without this
-    if "--mcp" in sys.argv:
-        argv = [a for a in sys.argv[1:] if a != "--mcp"]
-        workspace = client = None
-        for i, a in enumerate(argv):
-            if a in ("--workspace", "--career-dir") and i + 1 < len(argv):
-                workspace = argv[i + 1]
-            # Which client is about to drive us. The app knows, because it
-            # wrote the config; this is how it says so.
-            elif a == "--client" and i + 1 < len(argv):
-                client = argv[i + 1]
-        import mcp_server
-        sys.exit(mcp_server.main(workspace, client))
-    if "--worker" in sys.argv:
-        import studio
-        studio.STARTED = STARTED
-        import worker
-        sys.exit(worker.main([a for a in sys.argv[1:] if a != "--worker"]))
-    import studio
-    studio.STARTED = STARTED
-    sys.exit(studio.main())
+    given = sys.argv[1:]
+    if "--mcp" in given:
+        sys.exit(hand_over([a for a in given if a != "--mcp"]))
+    import worker
+    sys.exit(worker.main([a for a in given if a != "--worker"]))

@@ -7,7 +7,7 @@
 const HV_WHO={you:"You",start:"When history began",elsewhere:"Outside CV Studio"};
 const HV_TOOL={write_cv:"rewrote the whole file",edit_cv_fields:"changed fields",write_letter:"rewrote the letter",
   edit_on_page:"edited on the page",review_change:"kept or undid a change",restore:"restored a version",
-  restore_version:"restored a version",add_language:"added a translation",update_job_tracking:"updated it",
+  restore_version:"restored a version",add_language:"added a translation",translate_cv:"added a translation",update_job_tracking:"updated it",
   set_job_status:"changed the status",add_job:"added it",save_person:"saved a contact",
   save_interview_prep:"saved interview prep",save:"saved","jobs/update":"saved","jobs/prep":"saved interview prep",
   "backups/restore":"restored a backup","doc/rename":"renamed it",import:"imported it"};

@@ -490,7 +490,9 @@ VRX = [
      "Esperando respuesta ($1 días por ahora)", "Aguardando resposta ($1 dias até agora)"),
     (r"^Follow-up due since (.+)$", "Relance à faire depuis le $1", "Seguimiento pendiente desde el $1",
      "Follow-up pendente desde $1"),
-    (r"^(.+): (\d+)$", "$1 : $2", "$1: $2", "$1: $2"),
+    # Not after a space: French puts one before the colon, and its own answer
+    # must not be taken for English again.
+    (r"^(.*\S): (\d+)$", "$1 : $2", "$1: $2", "$1: $2"),
     (r"^Too early to read much: (\d+) applications? so far\.$",
      "Trop tôt pour en tirer grand-chose : $1 candidature(s) pour l'instant.",
      "Es pronto para sacar mucho: $1 candidatura(s) por ahora.",

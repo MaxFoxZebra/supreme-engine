@@ -11,30 +11,14 @@ from __future__ import annotations
 
 import html
 import json
-import os
+import signal
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp()
-os.environ["LOCALAPPDATA"] = os.environ["XDG_DATA_HOME"]
-
-
-def _free_port() -> int:
-    import socket
-    with socket.socket() as so:
-        so.bind(("127.0.0.1", 0))
-        return so.getsockname()[1]
-
-
-# Ports of its own, so a copy of the app (or an earlier run) is left alone.
-os.environ.setdefault("CVSTUDIO_CLIP_PORT", str(_free_port()))
-
-import posting  # noqa: E402
-import studio  # noqa: E402
+from app import App
 
 # --- The VTEX posting, as Greenhouse's feed returns it -------------------------
 VTEX_HTML = (
@@ -75,13 +59,25 @@ FEEDS = {
 }
 
 
-def fake_get(url: str, limit: int = 0) -> bytes:
-    if url in FEEDS:
-        return json.dumps(FEEDS[url]).encode()
-    raise OSError(f"no route for {url}")
-
-
-posting._get = fake_get
+# What the app's Python finds at a link: the feeds above, and nothing else of
+# the web. Python imports a module of this name by itself when it starts.
+FAKE = """
+import io, json, urllib.error, urllib.request
+FEEDS = json.loads({feeds!r})
+class Feed(io.BytesIO):
+    headers = urllib.request.http.client.HTTPMessage()
+    status = 200
+    def geturl(self): return self.url
+def urlopen(req, *_, **__):
+    url = getattr(req, "full_url", req)
+    if url not in FEEDS:
+        raise urllib.error.URLError("no route for " + url)
+    feed = Feed(json.dumps(FEEDS[url]).encode())
+    feed.url = url
+    return feed
+urllib.request.urlopen = urlopen
+urllib.request.OpenerDirector.open = lambda self, req, *a, **k: urlopen(req)
+"""
 
 # --- Job pages, as the sites draw them ------------------------------------------
 LONG = " ".join(["Design, build and run the services our customers rely on every day."] * 20)
@@ -164,20 +160,14 @@ class Pages(BaseHTTPRequestHandler):
 def main() -> None:
     pages = ThreadingHTTPServer(("127.0.0.1", 0), Pages)
     threading.Thread(target=pages.serve_forever, daemon=True).start()
-    api_port = _free_port()
-    sys.argv = ["studio.py", "--port", str(api_port), "--token", "t", "--workspace", tempfile.mkdtemp()]
-    threading.Thread(target=studio.main, daemon=True).start()
-    import time
-    import urllib.request
-    for _ in range(100):
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{studio.CLIP_PORT}/clip", timeout=1).read()
-            break
-        except Exception:
-            time.sleep(0.1)
-    print(json.dumps({"pages": pages.server_address[1], "api": api_port, "clip": studio.CLIP_PORT,
-                      "token": "t", "hosts": sorted({h for h, _ in PAGES})}), flush=True)
-    threading.Event().wait()
+    with tempfile.TemporaryDirectory() as fake:
+        (Path(fake) / "sitecustomize.py").write_text(FAKE.format(feeds=json.dumps(FEEDS)), encoding="utf-8")
+        with App(env={"PYTHONPATH": fake}) as app:
+            print(json.dumps({"pages": pages.server_address[1], "api": app.port,
+                              "clip": int(app.clip.rsplit(":", 1)[1]), "token": app.token,
+                              "hosts": sorted({h for h, _ in PAGES})}), flush=True)
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit())
+            threading.Event().wait()
 
 
 if __name__ == "__main__":

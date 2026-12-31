@@ -569,6 +569,8 @@ def letterhead(cv_data: dict | None, defaults: dict | None = None) -> dict:
         "rule_color": _rgb(pick("colors", "section_titles"), "#000000"),
         "link_color": _rgb(pick("colors", "links"), "#000000"),
         "body_color": _rgb(pick("colors", "body"), "#000000"),
+        # Set as the CV's text is: to both margins, or with a ragged right.
+        "align": str(pick("typography", "alignment", default="justified")),
         "paper": str(pick("page", "size", default="a4")),
         "margins": {k: str(pick("page", f"{k}_margin", default="2cm"))
                     for k in ("top", "bottom", "left", "right")},
@@ -611,18 +613,21 @@ def typst_source(meta: dict, body: str, head: dict, parts: list[str] | None = No
                  end: str = "") -> str:
     m = head["margins"]
     contact = " #h(0.8em)#text(fill: grey)[•]#h(0.8em) ".join(
-        _typ_escape(c) for c in head["contact"])
+        # In a box each, or an address breaks at its own hyphens and is read
+        # as another one.
+        f"#box[{_typ_escape(c)}]" for c in head["contact"])
     to = meta.get("to")
     to_lines = to if isinstance(to, list) else [l for l in str(to or "").split("\n") if l.strip()]
     if parts is None:
         parts = [_typ_block(b, head) for b in blocks(body)]
     lang = str(meta.get("language") or "en")
+    align = str(head.get("align") or "justified")
     return f'''#let accent = rgb("{head["name_color"]}")
 #let grey = rgb("{head["contact_color"]}")
 #set document(title: {_typ_str(str(meta.get("subject") or "Cover letter"))}, author: {_typ_str(head["name"])})
 #set page(paper: {_typ_str(head["paper"])}, margin: (top: {m["top"]}, bottom: {m["bottom"]}, left: {m["left"]}, right: {m["right"]}))
-#set text(font: {_typ_str(head["font"])}, size: 10.5pt, lang: {_typ_str(lang)}, fill: rgb("{head["body_color"]}"))
-#set par(justify: true, leading: 0.72em, spacing: 1.15em)
+#set text(font: {_typ_str(head["font"])}, size: 10.5pt, lang: {_typ_str(lang)}, fill: rgb("{head["body_color"]}"), overhang: false, hyphenate: {"true" if align == "justified" else "false"})
+#set par(justify: {"true" if align.startswith("justified") else "false"}, leading: 0.72em, spacing: 1.15em)
 #set list(indent: 0.6em, spacing: 0.7em, marker: [•])
 #show link: it => underline(offset: 2pt, stroke: 0.5pt + rgb("{head["link_color"]}"), it)
 #show heading: set text(fill: rgb("{head["rule_color"]}"), weight: "bold")
@@ -634,7 +639,8 @@ def typst_source(meta: dict, body: str, head: dict, parts: list[str] | None = No
 #text(font: {_typ_str(head["name_font"])}, size: 24pt, weight: {'"bold"' if head["name_bold"] else '"regular"'}, fill: accent)[{_typ_escape(head["name"])}]
 {'#linebreak()#v(-0.35em)#text(size: 11pt, fill: rgb("' + head["headline_color"] + '"))[' + _typ_escape(head["headline"]) + ']' if head["headline"] else ''}
 #v(0.3em)
-#text(size: 9.5pt, fill: grey)[{contact}]
+#[#set par(justify: false)
+#text(size: 9.5pt, fill: grey)[{contact}]]
 #v(0.4em)
 #line(length: 100%, stroke: 0.6pt + rgb("{head["rule_color"]}"))
 #v(1.4em)

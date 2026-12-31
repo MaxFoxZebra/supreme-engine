@@ -1,0 +1,24 @@
+[package]
+name = "cvstudio-mcp"
+version = "0.50.4"
+description = "CV Studio for AI clients: the workspace's CVs, letters and applications as MCP tools"
+edition = "2021"
+publish = false
+
+[lib]
+name = "cvstudio_mcp"
+
+[[bin]]
+name = "cvstudio-mcp"
+path = "src/main.rs"
+
+[dependencies]
+cvstudio-core = { path = "../core" }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+base64 = "0.22"
+jiff = "0.2"
+sha2 = "0.11"
+percent-encoding = "2.3.2"
+unicode-general-category = "1.1.0"
+include_dir = "0.7"
+tiny_http = { version = "0.12", default-features = false }

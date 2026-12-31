@@ -247,7 +247,7 @@ function paintSkills(){
 /* Which tool calls changed something. The prose above this log warns that
    these write immediately and there is no undo, so the log has to tell the two
    kinds apart rather than styling a read like a write. */
-const WRITE_TOOLS=/^(write_cv|edit_cv_fields|create_cv|set_company_logo|set_job_status|update_job_tracking|add_job)$/;
+const WRITE_TOOLS=/^(write_cv|edit_cv_fields|create_cv|set_company_logo|write_letter|translate_cv|set_job_status|update_job_tracking|add_job)$/;
 
 /* Kept apart from the rest of the panel so the poll can refresh it without
    rebuilding the buttons under the cursor. */
@@ -255,7 +255,7 @@ function paintAILog(){
   const log=(S.pulse&&S.pulse.mcp&&S.pulse.mcp.recent)||[];
   $("#s-cl-log").innerHTML=log.length
     /* Only the calls that wrote something carry the mark. Putting it on
-       read_cv and list_cvs made the glyph mean "a client called a tool", which
+       read_cv and list_jobs made the glyph mean "a client called a tool", which
        is not what it means anywhere else in the app, and with one client
        connected the column was constant anyway. */
     ? log.map(r=>{

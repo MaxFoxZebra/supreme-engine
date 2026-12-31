@@ -1,10 +1,9 @@
 """A standing audit of the app: classes of mistake that are invisible without a
 browser but mechanical to find."""
-import re, pathlib, collections, sys
+import json, re, pathlib, collections, sys
 
 # The server sits one level up from this folder, wherever the repo lives.
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-src = (ROOT / "studio.py").read_text(encoding="utf-8")
 html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
 # The page as the browser assembles it: read every stylesheet and app script
 # linked from static/index.html in load order (excluding generated/vendored
@@ -98,27 +97,20 @@ P["S.<prop> declared but never read"] += sorted(
     declared - {m for m in re.findall(r"(?<![A-Za-z0-9_])S\.(\w+)", js)})
 
 # --- API surface ----------------------------------------------------------
-http_src = (ROOT / "studio_core" / "http_server.py").read_text(encoding="utf-8")
-openapi_src = (ROOT / "studio_core" / "openapi.py").read_text(encoding="utf-8")
-routes = set(re.findall(r'@(?:get|post)\("(/api/[\w/]+)"\)', http_src))
-documented = set(re.findall(r'"(/api/[\w/]+)": \{', openapi_src))
-P["route implemented but not in the openapi spec"] += sorted(routes - documented - {"/api/"})
+crates = ROOT.parent / "src-tauri" / "crates"
+answers = [crates / "core" / "src" / "api.rs", crates / "app" / "src" / "assistant" / "mod.rs"]
+rust = "\n".join(f.read_text(encoding="utf-8") for f in answers if f.is_file())
+openapi = json.loads((ROOT / "static" / "openapi.json").read_text(encoding="utf-8"))
+routes = set(re.findall(r'"(/api/[\w/.-]*\w)"', rust))
+documented = set(openapi["paths"])
+P["route implemented but not in the openapi spec"] += sorted(routes - documented)
 P["route documented but not implemented"] += sorted(documented - routes)
 
 # --- python ---------------------------------------------------------------
-# Used anywhere in the server counts: sample.py is the only caller of some.
-py_files = [
-    *ROOT.glob("*.py"),
-    *(ROOT / "studio_core").glob("*.py"),
-    *((ROOT / "mcp_app").glob("*.py") if (ROOT / "mcp_app").is_dir() else []),
-]
+# Used anywhere in the server counts.
+py_files = [*ROOT.glob("*.py"), *(ROOT / "studio_core").glob("*.py")]
 PY = {f.relative_to(ROOT).as_posix(): f.read_text(encoding="utf-8") for f in py_files}
-check_mods = [
-    k for k in PY
-    if k in ("studio.py", "cv_map.py", "cv_render.py", "jobs.py", "mcp_server.py")
-    or k.startswith("studio_core/") or k.startswith("mcp_app/")
-]
-for mod in sorted(check_mods):
+for mod in sorted(PY):
     text = PY[mod]
     for fn in re.findall(r"^def ([a-z_]\w*)", text, re.M):
         if fn.startswith("_") or fn == "main":

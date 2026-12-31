@@ -9,8 +9,7 @@
    confirmed first, written as the user's and told to the model. Needs Chrome
    (CHROME=, or one on port 9333) and python (PYTHON=). */
 const fs = require("fs"), path = require("path"), http = require("http");
-const {execFileSync} = require("child_process");
-const {session, hostPage, browser, proxyCall, SERVER} = require("./viewhost");
+const {setUp, session, hostPage, browser, proxyCall, SERVER} = require("./viewhost");
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
@@ -21,9 +20,7 @@ const check = (name, ok, detail = "") => {
 const VIEW = fs.readFileSync(path.join(SERVER, "static", "mcp-jobs.html"), "utf-8");
 
 async function main() {
-  const ws = execFileSync(process.env.PYTHON || "python", ["-c",
-    "import studio; studio.open_sample(12); print(studio.WORKSPACE)"],
-    {cwd: SERVER, encoding: "utf-8", env: {...process.env, PYTHONIOENCODING: "utf-8"}}).trim().split("\n").pop();
+  const {ws} = setUp("--sample");
   const c = await session(ws, true);
   const tools = (await c.send("tools/list", {})).result.tools;
   const by = n => tools.find(t => t.name === n);
@@ -58,8 +55,8 @@ async function main() {
     r.writeHead(200, {"Content-Type": "text/html; charset=utf-8"}); r.end(page);
   }).listen(0, "127.0.0.1");
   await new Promise(r => srv.once("listening", r));
-  const show = async result => {
-    page = hostPage(VIEW, {}, result, {width: 720});
+  const show = async (result, more = {}) => {
+    page = hostPage(VIEW, {}, result, {width: 720, ...more});
     await b.send("Page.navigate", {url: `http://127.0.0.1:${srv.address().port}/`});
     await sleep(1500);
   };
@@ -99,7 +96,7 @@ async function main() {
   const added = (await c.send("tools/call", {name: "add_job", arguments: {company: "Northwind Rail",
     title: "Platform Engineer", source: "LinkedIn"}})).result;
   const job = {id: (JSON.stringify(added).match(/[0-9a-f]{32}/) || [])[0], company: "Northwind Rail"};
-  await c.send("tools/call", {name: "set_job_status", arguments: {job_id: job.id, status: "applied"}});
+  await c.send("tools/call", {name: "set_job_status", arguments: {job_id: job.id, status: "applied", confirmed: true}});
   const card = (await c.send("tools/call", {name: "show_application", arguments: {job_id: job.id}})).result;
   check("show_application tells the model the application in one line",
     card.content[0].text.includes(job.id) && !card.content[0].text.includes("\n"), card.content[0].text);
@@ -148,7 +145,7 @@ async function main() {
   /* One sent and overdue for a follow-up, beside the sample's interviews. */
   const late = (await c.send("tools/call", {name: "add_job", arguments: {company: "Doctolib", title: "Platform Engineer"}})).result;
   const lateId = (JSON.stringify(late).match(/[0-9a-f]{32}/) || [])[0];
-  await c.send("tools/call", {name: "set_job_status", arguments: {job_id: lateId, status: "applied"}});
+  await c.send("tools/call", {name: "set_job_status", arguments: {job_id: lateId, status: "applied", confirmed: true}});
   const past = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
   await c.send("tools/call", {name: "update_job_tracking", arguments: {job_id: lateId, followup_date: past}});
   const td = (await c.send("tools/call", {name: "today", arguments: {}})).result;
@@ -228,6 +225,13 @@ async function main() {
   const tail = await b.evalJs(`[...${doc}.querySelectorAll(".fact")].map(x=>x.textContent).join(" | ")`);
   check("the view says it, with the question to ask", new RegExp((scansBefore + 1) + " new jobs? from your searches").test(tail) &&
     await b.evalJs(`!!${doc}.querySelector('[data-ask="Show me the jobs my searches found"]')`), tail);
+
+  /* Last, since what this guards against stops the page for good. */
+  console.log("In French");
+  await show(st, {locale: "fr-FR"});
+  const fr = await Promise.race([sleep(8000).then(() => null),
+    b.evalJs(`[...${doc}.querySelectorAll(".fst")].map(x=>x.getAttribute("aria-label"))`)]);
+  check("the numbers show, each label translated once", !!fr && /^Envoyée\s?: \d+$/.test(fr[0]), JSON.stringify(fr));
 
   b.close(); srv.close(); c.close();
   console.log();

@@ -11,9 +11,9 @@ use super::{lifecycle, time, Error};
 use crate::py;
 
 /// A week: the horizon over which you can still prepare.
-const INTERVIEW_SOON_DAYS: i64 = 7;
+pub const INTERVIEW_SOON_DAYS: i64 = 7;
 /// A fortnight: most employers that intend to answer have by then.
-const SILENT_DAYS: i64 = 14;
+pub const SILENT_DAYS: i64 = 14;
 
 fn set<'a>(r: &'a Record, k: &str) -> Option<&'a str> {
     r.get(k).and_then(Value::as_str).filter(|s| !s.is_empty())
@@ -93,7 +93,7 @@ fn history(job: &Record) -> impl Iterator<Item = &Record> {
         .filter_map(Value::as_object)
 }
 
-fn applied_at(job: &Record) -> Option<&str> {
+pub fn applied_at(job: &Record) -> Option<&str> {
     history(job)
         .find(|e| set(e, "status") == Some("applied"))
         .and_then(|e| set(e, "at"))
@@ -101,7 +101,7 @@ fn applied_at(job: &Record) -> Option<&str> {
 
 /// Days between applying and the first thing that happened next. Only a real
 /// answer counts: not one still waiting, nor one you gave up on (ghosted).
-fn reply_days(job: &Record) -> Option<i64> {
+pub fn reply_days(job: &Record) -> Option<i64> {
     let mut applied = None;
     for e in history(job) {
         let Some(at) = set(e, "at") else { continue };
@@ -118,7 +118,7 @@ fn reply_days(job: &Record) -> Option<i64> {
     None
 }
 
-fn median(mut v: Vec<i64>) -> Option<i64> {
+pub fn median(mut v: Vec<i64>) -> Option<i64> {
     v.sort_unstable();
     let mid = v.len() / 2;
     match v.len() {
@@ -207,9 +207,7 @@ pub fn ics(jobs: &[Record], only: Option<&str>) -> Result<String, Error> {
         if only.is_some_and(|o| !o.is_empty() && o != id) {
             continue;
         }
-        let Some(company) = job["company"].as_str() else {
-            return Err(Error::Unsure("an application without a company".into()));
-        };
+        let company = py::text(job.get("company"));
         let what = format!("{company} · {}", py::to_str(&job["title"]));
         let interview = set(job, "interview_at")
             .and_then(|at| time::moment(at, set(job, "interview_tz")))

@@ -1,11 +1,16 @@
 """Speak MCP over stdio exactly as Claude Desktop does: spawn the configured
-command, handshake, list the tools, call them, and check what comes back."""
+command, handshake, list the tools, call them, and check what comes back.
+
+    python checks/mcpclient.py [command --workspace a-scratch-folder ...]
+
+With no command it is cvstudio-mcp as last built, on a workspace thrown away
+afterwards. A command needs a scratch --workspace: the check writes in it."""
 import json, subprocess, sys, threading, queue, base64, time, pathlib
 
 
 class Client:
-    def __init__(self, command, args):
-        self.p = subprocess.Popen([command, *args], stdin=subprocess.PIPE,
+    def __init__(self, command, args, env=None):
+        self.p = subprocess.Popen([command, *args], env=env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   bufsize=0)
         self.q, self.n = queue.Queue(), 0
@@ -57,20 +62,6 @@ class Client:
             self.p.kill()
 
 
-def brief_keeps() -> str:
-    """The fields _brief lets through, read out of the server's own source.
-
-    Read rather than imported: importing mcp_server registers every tool and
-    needs its whole dependency tree, which is a lot of machinery for one
-    tuple. Read rather than copied: a copy here would only agree with itself.
-    """
-    import re
-    src = (pathlib.Path(__file__).resolve().parent.parent / "mcp_app" / "applications.py"
-           ).read_text(encoding="utf-8")
-    found = re.search(r"\n    keep = \(([^)]*)\)", src)
-    return found.group(1) if found else ""
-
-
 fails = []
 def check(name, ok, detail=""):
     print(f"  {'ok  ' if ok else 'FAIL'}  {name}" + (f"  -> {detail}" if detail else ""))
@@ -79,8 +70,21 @@ def check(name, ok, detail=""):
 
 
 if __name__ == "__main__":
-    command, *args = sys.argv[1:]
-    c = Client(command, args)
+    command, *args = sys.argv[1:] or [None]
+    # It creates, edits and deletes, so never in the folder a connector picks by
+    # itself, which is the user's own, nor with their app data.
+    if command and "--workspace" not in args:
+        sys.exit("name a scratch folder: mcpclient.py <command> --workspace <folder>")
+    import atexit, shutil, tempfile
+    from app import program, sandbox
+    root = pathlib.Path(tempfile.mkdtemp()).resolve()
+    atexit.register(shutil.rmtree, root, ignore_errors=True)
+    env = sandbox(root)
+    if command:
+        env.pop("CVSTUDIO_PYTHON")      # a packaged one draws with what is beside it
+    else:
+        command, args = str(program("cvstudio-mcp")), ["--workspace", str(root / "ws"), "--client", "claude"]
+    c = Client(command, args, env)
 
     r = c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                               "clientInfo": {"name": "claude-ai", "version": "1"}})
@@ -93,16 +97,16 @@ if __name__ == "__main__":
 
     r = c.send("tools/list")
     tools = {t["name"]: t for t in r["result"]["tools"]}
-    documents = {"list_cvs", "read_cv", "write_cv", "edit_cv_fields",
-                 "create_cv", "render_cv", "ats_check", "design_options",
-                 "workspace_info", "add_language", "translation_status",
-                 "mark_translation_current", "create_letter", "write_letter",
-                 "file_history", "restore_version", "job_scans", "record_job_scan",
-                 "decide_job_scan", "set_base_cv", "open_studio"}
-    applications = {"list_jobs", "read_job", "find_job", "job_alerts", "calendar",
-                    "set_job_status", "update_job_tracking", "add_job", "save_person",
-                    "get_interview_prep", "save_interview_prep", "score_job",
-                    "set_company_logo", "read_posting", "job_stats", "show_application", "today"}
+    documents = {"read_cv", "write_cv", "edit_cv_fields", "create_cv", "render_cv",
+                 "ats_check", "workspace_info", "translate_cv", "write_letter",
+                 "file_history", "record_job_scan", "decide_job_scan", "set_base_cv",
+                 "open_studio"}
+    applications = {"list_jobs", "read_job", "find_job", "set_job_status",
+                    "update_job_tracking", "add_job", "save_interview_prep", "score_job",
+                    "read_posting", "job_stats", "show_application", "today"}
+    # Claude Code cuts what is longer than this short.
+    check("the instructions are short enough to be read whole",
+          len(res.get("instructions") or "") < 4000, str(len(res.get("instructions") or "")))
     # The views' own tools act as the user. This client shows no views, so it
     # is not told about them, and cannot call the ones that act by name either.
     view_only = {"review_change", "page_view_data", "edit_on_page", "job_view_data"}
@@ -132,14 +136,19 @@ if __name__ == "__main__":
     def call(tool, args):
         return c.send("tools/call", {"name": tool, "arguments": args})
 
-    r = call("list_cvs", {})
-    body = r["result"]["content"][0]["text"]
-    check("list_cvs returns the workspace documents", "profile/" in body,
-          body[:70].replace("\n", " "))
+    # Names that became part of another tool: they answer a script that calls
+    # them, for one release, and no client is told of them.
+    old = {"list_cvs": {}, "design_options": {}, "job_alerts": {}, "calendar": {}, "job_scans": {}}
+    said = {n: call(n, a)["result"] for n, a in old.items()}
+    check("a tool's old name still answers, and is not listed",
+          not any(r.get("isError") for r in said.values()) and not (set(old) & set(tools)),
+          ",".join(n for n, r in said.items() if r.get("isError")))
 
     r = call("workspace_info", {})
     info = r["result"]["content"][0]["text"]
-    check("workspace_info answers", "workspace" in info)
+    check("workspace_info lists the documents, each with its language",
+          {"path": "profile/my-cv.yaml", "lang": "en"} in json.loads(info)["documents"], info[:200])
+    check("and not the design options unless asked", "engineeringclassic" not in info)
     # A fresh workspace seeds one CV and nominates it, so a model has something
     # to tailor from without asking. Without this the base is a UI-only idea and
     # the half of the app that writes CVs cannot see it.
@@ -170,6 +179,23 @@ if __name__ == "__main__":
     body = r["result"]["content"][0]["text"]
     check("a patch that lands nowhere is reported, not swallowed",
           "1 of 2" in body and "NOT APPLIED" in body, body.split("\n")[0])
+
+    r = call("edit_cv_fields", {"path": doc, "edits": [
+        {"path": ["cv", "sections", "experience", 0, "highlight"], "value": "nope"}]})
+    body = r["result"]["content"][0]["text"]
+    check("a field no CV has is not written", "0 of 1" in body and "highlights" in body, body[:120])
+    r = call("edit_cv_fields", {"path": doc, "edits": [{"path": "cv.headline", "value": "x"}]})
+    check("a path that is not a list is refused with one that is",
+          '["cv","headline"]' in r["result"]["content"][0]["text"],
+          r["result"]["content"][0]["text"][:120])
+    r = call("edit_cv_fields", {"path": doc, "edits": [
+        {"path": ["cv", "sections", "experience", 0, "company"], "value": "Initech Global"}]})
+    body = r["result"]["content"][0]["text"]
+    check("an employer the base CV does not have is told, and still written",
+          "1 of 1" in body and "CHECK WITH THE USER" in body and "employer: Initech Global" in body, body[-200:])
+    info = json.loads(call("workspace_info", {})["result"]["content"][0]["text"])
+    check("the base CV is still the base once there is a copy",
+          info["base_cv"] == "profile/my-cv.yaml", info["base_cv"])
 
     r = call("read_cv", {"path": doc})
     text = r["result"]["content"][0]["text"]
@@ -238,8 +264,8 @@ if __name__ == "__main__":
     check("and finds nothing to fix in the starter",
           '"problems": []' in body, body[body.find('"problems"'):][:80])
 
-    r = call("design_options", {})
-    check("design_options lists themes",
+    r = call("workspace_info", {"design": True})
+    check("workspace_info lists the themes when asked",
           "engineeringclassic" in r["result"]["content"][0]["text"])
 
     r = call("create_cv", {"name": "mcp-probe-doc"})
@@ -260,15 +286,18 @@ if __name__ == "__main__":
 
     # Unique per run so the check can be run twice against one workspace.
     co = "Probe Industries " + str(int(time.time()))
+    r = call("add_job", {"company": co, "title": "Test Engineer", "status": "applied"})
+    check("add_job does not mark one as sent without the user's yes",
+          errored(r) and "confirmed=True" in text(r), text(r)[:80])
     r = call("add_job", {"company": co, "title": "Test Engineer",
-                         "status": "applied", "source": "mcpclient",
+                         "status": "applied", "confirmed": True, "source": "mcpclient",
                          "description": "A pasted posting, stored for tailoring."})
     check("add_job creates an application", f'"company": "{co}"' in text(r),
           text(r)[:60].replace("\n", " "))
     job_id = json.loads(text(r))["id"]
     added = json.loads(text(r))
     check("add_job says what comes next: the CV and the letter",
-          "create_cv" in (added.get("next") or "") and "create_letter" in added["next"])
+          "create_cv" in (added.get("next") or "") and "write_letter" in added["next"])
     check("a posting of a few words is flagged as a summary",
           "summary" in (added.get("posting_note") or ""), added.get("posting_note", "")[:60])
     r = call("update_job_tracking", {"job_id": job_id, "title": "Anything I like"})
@@ -291,11 +320,20 @@ if __name__ == "__main__":
           len(found["candidates"]) == 2 and found["confident"] is False,
           f"{len(found['candidates'])} candidates, confident={found['confident']}")
 
+    r = call("list_jobs", {"company": co})
+    check("a filter there is not is refused, not dropped",
+          errored(r) and "It takes: status, query" in text(r), text(r)[:120])
+    r = call("list_jobs", {"status": "sent"})
+    check("and so is a status there is not", errored(r), text(r)[:80])
+
     r = call("find_job", {"company": "Nobody Ltd"})
     check("find_job reports no match rather than guessing",
           json.loads(text(r))["candidates"] == [])
 
-    r = call("set_job_status", {"job_id": job_id, "status": "interviewing",
+    r = call("set_job_status", {"job_id": job_id, "status": "interviewing"})
+    check("set_job_status says what to ask the user before it moves anything",
+          errored(r) and 'from "Applied" to "Interviewing"' in text(r), text(r)[:140])
+    r = call("set_job_status", {"job_id": job_id, "status": "interviewing", "confirmed": True,
                                 "append_note": "Invite arrived."})
     row = json.loads(text(r))
     check("set_job_status moves it and appends history",
@@ -348,9 +386,11 @@ if __name__ == "__main__":
     call("update_job_tracking", {"job_id": job_id, "interview_at": ""})
 
     # Interview prep: made here until a client writes it, notes kept after.
-    r = call("get_interview_prep", {"job_id": job_id})
-    prep = json.loads(text(r))
-    check("get_interview_prep makes prep here", prep.get("local") is True and prep.get("questions"),
+    r = call("read_job", {"job_id": job_id})
+    check("read_job leaves the prep out unless asked", "interview_prep" not in json.loads(text(r)))
+    r = call("read_job", {"job_id": job_id, "prep": True})
+    prep = json.loads(text(r)).get("interview_prep") or {}
+    check("and with it, makes prep here", prep.get("local") is True and prep.get("questions"),
           text(r)[:200])
     r = call("save_interview_prep", {"job_id": job_id, "questions": [
         {"q": "How would you run this across two regions?", "src": "posting", "why": "Two regions"}],
@@ -414,24 +454,60 @@ if __name__ == "__main__":
           len(listed) == 2 and "description" not in listed[0]
           and "status_history" not in listed[0],
           ",".join(sorted(listed[0])))
-    # The join between an application and the document sent for it. Nothing
-    # here can set it yet, so this asserts the shape rather than a value: the
-    # keys must not be on the strip list.
-    keeps = brief_keeps()
-    check("the CV a job was sent with is not stripped out",
-          '"cv_path"' in keeps and '"letter_path"' in keeps, "_brief keeps both")
+    check("the letter a job was sent with is not stripped out",
+          "letters/probe.md" in [j.get("letter_path") for j in listed])
 
     r = call("read_job", {"job_id": job_id})
     check("read_job returns the posting text in full",
           "stored for tailoring" in text(r))
 
-    r = call("calendar", {"days_ahead": 30, "ics": True})
-    cal = json.loads(text(r))
-    check("calendar lists what is ahead, with an iCalendar file",
+    r = call("today", {})
+    check("today answers in words", text(r).startswith("Today: ") and "Ahead:" not in text(r), text(r)[:200])
+    r = call("today", {"days_ahead": 30, "ics": True})
+    cal = json.loads(text(r).split("Ahead:\n", 1)[1])
+    check("and lists what is ahead, with an iCalendar file",
           "interviews" in cal and "BEGIN:VCALENDAR" in (cal.get("ics") or ""), str(cal)[:200])
-    r = call("job_alerts", {})
-    check("job_alerts answers with a readable summary",
-          "summary" in json.loads(text(r)))
+
+    # What several tools did, in the one that took them in.
+    r = call("update_job_tracking", {"job_id": job_id, "followup_date": "2099-01-05",
+                                     "person": {"name": "Dana Whitfield", "role": "Hiring manager"}})
+    row = json.loads(text(r))
+    check("a person and a date are saved in one call", row.get("followup_date") == "2099-01-05"
+          and "Dana Whitfield" in [p["name"] for p in row.get("people") or []], text(r)[:200])
+    r = call("update_job_tracking", {"job_id": job_id, "followup_date": "2099-01-06", "person": {"role": "Recruiter"}})
+    kept = json.loads(text(call("read_job", {"job_id": job_id})))
+    check("a person with no name is refused, and nothing else of the call is done",
+          errored(r) and kept["followup_date"] == "2099-01-05", text(r)[:120])
+    r = call("update_job_tracking", {"job_id": job_id, "person": {"name": "Dana", "phone": "1"}})
+    check("and so is a detail a person does not have", errored(r) and "phone" in text(r), text(r)[:120])
+
+    second_id = json.loads(text(call("add_job", {"company": f"Letterworks {time.time()}", "title": "SRE"})))["id"]
+    r = call("write_letter", {"job_id": second_id})
+    begun = json.loads(text(r))
+    check("write_letter starts an application's letter, and says what is in it",
+          begun.get("path", "").startswith("letters/") and begun.get("body"), text(r)[:200])
+    r = call("write_letter", {"job_id": second_id, "body": "Dear team,\n\nI would like to join.\n\nKind regards,"})
+    row = json.loads(text(call("read_job", {"job_id": second_id})))
+    check("and writes that one, not another", f"Wrote {begun.get('path')}" in text(r)
+          and row.get("letter_path") == begun.get("path"), text(r)[:200])
+    check("write_letter needs to know which", errored(call("write_letter", {"body": "Hello"})))
+
+    vid = text(call("file_history", {"path": doc})).splitlines()[-1].split()[1]
+    check("write_cv takes a text or a version, not both or neither",
+          errored(call("write_cv", {"path": doc})) and
+          errored(call("write_cv", {"path": doc, "content": "cv:\n  name: X\n", "version_id": vid})))
+
+    r = call("translate_cv", {"path": "profile/my-cv.yaml"})
+    check("translate_cv says when there is no translation there", errored(r) and "pass a language" in text(r), text(r)[:160])
+    r = call("translate_cv", {"path": "profile/my-cv.yaml", "language": "fr"})
+    french = json.loads(text(r)).get("path", "") if not errored(r) else text(r)
+    call("edit_cv_fields", {"path": "profile/my-cv.yaml", "edits": [{"path": ["cv", "headline"], "value": "Changed"}]})
+    r = call("translate_cv", {"path": french})
+    behind = json.loads(text(r))["changes"] if not errored(r) else []
+    call("translate_cv", {"path": french, "done": True})
+    now = json.loads(text(call("translate_cv", {"path": french})))
+    check("it starts one, lists what it is missing, and marks it done",
+          len(behind) == 1 and now["changes"] == [], f"{french}: {len(behind)}, then {now.get('changes')}")
 
     # A refusal reaches the client either as a JSON-RPC error or as a tool
     # result flagged isError -- both mean the traversal was stopped.
@@ -442,6 +518,18 @@ if __name__ == "__main__":
     check("a path outside the workspace is refused", refused and not leaked,
           "refused" if refused else json.dumps(r)[:80])
 
+    c.close()
+
+    # A client that shows views gets where each block sits on the page. Losing
+    # that map is silent by design (the page still draws), so it is asked for.
+    c = Client(command, args, env)
+    c.send("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "claude-ai", "version": "1"},
+                          "capabilities": {"extensions": {"io.modelcontextprotocol/ui": {
+                              "mimeTypes": ["text/html;profile=mcp-app"]}}}})
+    c.send("notifications/initialized", {}, notify=True)
+    r = call("render_cv", {"path": doc})["result"].get("structuredContent") or {}
+    check("a client with views gets the map of the page's blocks", len(r.get("map") or []) > 3,
+          f"{len(r.get('map') or [])} blocks")
     c.close()
     print("\nSTDERR:", b" | ".join(c.err[-3:]).decode(errors="replace") or "(silent)")
     print(f"\n{len(fails)} failure(s)" if fails else "\nevery MCP call works end to end")

@@ -13,15 +13,19 @@ distributing this application under the MIT licence.
 | [Typst](https://github.com/typst/typst) (via the `typst` package) | 0.15.0 | Apache-2.0 |
 | [ruamel.yaml](https://sourceforge.net/projects/ruamel-yaml/) | 0.19.1 | MIT |
 | [pypdf](https://github.com/py-pdf/pypdf) | 6.19.0 | BSD-3-Clause |
-| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | 2.1.1 | MIT |
 | [pydantic](https://github.com/pydantic/pydantic) / pydantic-core | 2.13.5 | MIT |
 | [typer](https://github.com/fastapi/typer), [rich](https://github.com/Textualize/rich), [markdown-it-py](https://github.com/executablebooks/markdown-it-py), annotated-types | n/a | MIT |
 | [click](https://github.com/pallets/click) | 8.5.0 | BSD-3-Clause |
 | [Jinja2](https://github.com/pallets/jinja) | 3.1.6 | BSD-3-Clause |
 | [packaging](https://github.com/pypa/packaging) | 26.3 | Apache-2.0 OR BSD-2-Clause |
 | typing-extensions | 4.16.0 | PSF-2.0 |
-| [CPython](https://www.python.org/) | 3.13 | PSF-2.0 |
+| [CPython](https://www.python.org/) | 3.14 | PSF-2.0 |
 | [Tauri](https://github.com/tauri-apps/tauri) | 2.x | MIT OR Apache-2.0 |
+| Rust crates compiled into the programs, listed with their versions in `src-tauri/Cargo.lock` | n/a | Nearly all MIT, Apache-2.0, or a choice of the two |
+| of those: the ICU4X crates | n/a | Unicode-3.0 |
+| of those: [ring](https://github.com/briansmith/ring), rustls-webpki, untrusted | n/a | Apache-2.0 AND ISC; ISC |
+| of those: cssparser, selectors, dtoa-short, option-ext (unmodified) | n/a | MPL-2.0 |
+| of those: subtle, brotli | n/a | BSD-3-Clause |
 
 ## Bundled in the interface
 
@@ -68,7 +72,7 @@ It is not the application's own icon, and nothing here is built, endorsed or
 supported by Mistral AI.
 
 Each mark is drawn exactly as its owner publishes it, rather than redrawn or
-simplified, and all four are inlined in `server/studio.py` — three as SVG, the
+simplified, and all four are inlined in `server/static/index.html` — three as SVG, the
 Mistral one as a base64 PNG, which is the form it is published in. The Claude
 mark is as published by Anthropic in their VS Code extension; the OpenAI and
 Nous Research ones are taken from
@@ -81,7 +85,7 @@ owners'.
 the Jungle, XING, Monster and Y Combinator are trademarks of their respective
 owners. CV Studio shows each mark in one place only: beside an application, to
 say which board the posting was found on. Nothing here is built, endorsed or
-supported by any of them. The marks are inlined in `server/studio.py` as SVG,
+supported by any of them. The marks are inlined in `server/static/index.html` as SVG,
 unaltered, from Simple Icons (CC0), except LinkedIn's, which LinkedIn asked
 Simple Icons to remove; that one is Font Awesome Free's (CC BY 4.0, by
 Fonticons, Inc.). Boards that publish no mark for this kind of use -- Lever,

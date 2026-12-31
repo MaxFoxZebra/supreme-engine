@@ -42,6 +42,43 @@
 #let connection-with-icon(icon-name, body) = [
   #box(baseline: 0.13em, image(cvstudio-icons.at(icon-name, default: cvstudio-icons.at("link")), format: "svg", height: 0.85em))#h(0.12cm)#box[#body]
 ]
+{% if design.section_titles.type != "moderncv" %}
+
+// CV Studio: an entry's place and dates are written into the PDF right after
+// its first line, where they are read, and not after its last bullet, where
+// RenderCV's right-hand column puts them: an ATS reads a PDF in the order it
+// was written. They print where they did: drawn from inside the main column,
+// with the right-hand one kept as wide and as tall as it was.
+#let cvstudio-late = (regular: regular-entry, education: education-entry)
+#let cvstudio-early(main, side) = {
+  let aside = place(top + {{ "left" if locale.is_rtl else "right" }},
+    dx: {{ "-" if locale.is_rtl else "" }}({{ design.entries.date_and_location_width }} + {{ design.entries.space_between_columns }}),
+    box(width: {{ design.entries.date_and_location_width }}, align({{ design.typography.date_and_location_column_alignment }}, side)))
+  // A space back at the top: the first bullet may stand level with the dates,
+  // and would be read as one word with them.
+  aside += place(top + {{ "right" if locale.is_rtl else "left" }}, sym.space.nobreak)
+  if not main.has("children") { return main + parbreak() + aside }
+  let c = main.children
+  let begun = false
+  for (i, x) in c.enumerate() {
+    if x == [ ] or x == parbreak() {
+      if begun and x == parbreak() { return c.slice(0, i + 1).join() + aside + c.slice(i).join() }
+    } else { begun = true }
+  }
+  main + parbreak() + aside
+}
+#let cvstudio-blank(x) = repr(x) == "[ ]" or x == [] or x == none
+#let regular-entry(main, side, ..rest) = if cvstudio-blank(main) or cvstudio-blank(side) {
+  (cvstudio-late.regular)(main, side, ..rest)
+} else {
+  (cvstudio-late.regular)(cvstudio-early(main, side), hide(side), ..rest)
+}
+#let education-entry(main, side, ..rest) = if cvstudio-blank(main) or cvstudio-blank(side) {
+  (cvstudio-late.education)(main, side, ..rest)
+} else {
+  (cvstudio-late.education)(cvstudio-early(main, side), hide(side), ..rest)
+}
+{% endif %}
 {% if cvs_ours %}
 // A field passed as #f[ FIELD ] (spaced, so RenderCV can drop a missing
 // field without eating the call): without its spaces, or none if empty.

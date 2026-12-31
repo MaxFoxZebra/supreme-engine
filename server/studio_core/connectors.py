@@ -1,4 +1,8 @@
-"""AI client connectors, MCP binary copy management, skills, and MCP activity log."""
+"""The AI clients' configs, the connector they start, and the skills.
+
+The connector is a program of its own, cvstudio-mcp (src-tauri/crates/mcp),
+beside this one in the app. Pointing a client at it means editing a file the
+client owns, in its own format, without disturbing what else is in it."""
 
 from __future__ import annotations
 
@@ -13,43 +17,42 @@ import time
 import zipfile
 from pathlib import Path
 
-from .context import DEFAULT_WORKSPACE, SERVER_ROOT, cjkfonts, ctx, rel, review, to_plain, yaml_rt
-from . import history_scans as _hist
-from . import workspace as _ws
+import cjkfonts
+
+from .context import ctx, rel, to_plain, yaml_rt
+
+SERVER_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_WORKSPACE = Path.home() / "Documents" / "CV Studio"
+MCP_EXE = "cvstudio-mcp" + (".exe" if sys.platform == "win32" else "")
 
 
-def _safe_path(raw: str) -> Path:
-    from .context import safe_path
-    return safe_path(raw)
+def packaged() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def mcp_program() -> Path:
+    """The connector: beside this program in the app, or as cargo last built
+    it in a checkout. CVSTUDIO_MCP_BIN names another, for the checks."""
+    if own := os.environ.get("CVSTUDIO_MCP_BIN"):
+        return Path(own)
+    if packaged():
+        return Path(sys.executable).resolve().with_name(MCP_EXE)
+    built = [SERVER_ROOT.parent / "src-tauri" / "target" / kind / MCP_EXE
+             for kind in ("debug", "release")]
+    there = [f for f in built if f.is_file()]
+    return max(there, key=lambda f: f.stat().st_mtime) if there else built[0]
 
 
 def server_launch() -> dict:
-    """How to launch this server, for the Claude Desktop config snippet.
-
-    MCP needs the executable and its arguments separately -- a single string
-    holding "python script.py" is not runnable. Frozen builds are the exe
-    itself; a source checkout needs the interpreter plus the script path.
-    """
-    if getattr(sys, "frozen", False):
-        own = mcp_copy_target()
-        return {"command": str(own or Path(sys.executable).resolve()), "args": []}
-    # server_main.py, not this file: --mcp is routed there, and studio.py's own
-    # argument parser rejects it outright. Pointing a client at the wrong one
-    # produces a server that exits before it says hello.
-    entry = SERVER_ROOT / "server_main.py"
-    # Inside a virtualenv, python is a symlink whose location is what makes
-    # it the venv's: resolved, it is the base interpreter, without the venv's
-    # packages, and the server it starts cannot import mcp.
-    exe = Path(sys.executable)
-    exe = exe.absolute() if sys.prefix != sys.base_prefix else exe.resolve()
-    return {"command": str(exe), "args": [str(entry)]}
+    """How a client starts the connector: the program and its arguments
+    separately, since a single string holding both is not runnable."""
+    return {"command": str(mcp_copy_target() or mcp_program()), "args": []}
 
 
 # --------------------------------------------------------------------------
 # AI clients
 #
-# The MCP server is this same program started with --mcp, in a process the AI
-# client launches and owns. The app therefore cannot talk to it -- the only
+# The MCP server is a program the AI client launches and owns. The app therefore cannot talk to it -- the only
 # things the two halves share are the workspace folder and the client's config
 # file. Both are enough: one says whether the connection exists, the other says
 # what the model has been doing in there.
@@ -70,31 +73,7 @@ def server_launch() -> dict:
 
 MCP_KEY = "cv-studio"
 
-# Who else drives the MCP server, with no config of its own to write: the
-# assistant inside the app (assistant.py), which the app starts itself. It
-# gets its own id so what it changes is credited to it, and so its calls do
-# not make Claude Desktop look connected when it is not.
-ASSISTANT_ID = "assistant"
-OTHER_CLIENTS = {ASSISTANT_ID: "Assistant"}
-
-
-def client_label(client: str | None) -> str | None:
-    """What a client id is called where its changes are listed."""
-    if not client:
-        return None
-    return (AI_CLIENTS.get(client) or {}).get("label") or OTHER_CLIENTS.get(client)
-ACTIVITY_FILE = ".cvstudio-mcp.json"
-ACTIVITY_KEEP = 20
-
-# Where a document came from, and who last wrote each of its fields. Local
-# bookkeeping between the two halves, exactly like ACTIVITY_FILE: delete it and
-# the app loses its marks, not your CV. Deliberately *not* in the YAML --
-# comments there would fight edit_cv_fields' ruamel round-trip, pollute files
-# the user owns, and put provenance one theme away from printing.
-EDITS_FILE = ".cvstudio-edits.json"
-EDITS_KEEP = 200            # per document, a backstop under the per-field rule
-EDITS_MAX_AGE = 60 * 60 * 24 * 30
-EDITS_VALUE_CHARS = 300     # how much of a before/after value is worth keeping
+ACTIVITY_FILE = ".cvstudio-mcp.json"        # written by the connector
 
 
 def _claude_appdata_config() -> Path:
@@ -160,7 +139,7 @@ def ai_entry(client: str | None = None) -> dict:
     is knowledge rather than a guess.
     """
     launch = server_launch()
-    args = [*launch["args"], "--mcp", "--workspace", str(ctx.workspace)]
+    args = [*launch["args"], "--workspace", str(ctx.workspace)]
     if client:
         args += ["--client", client]
     return {"command": launch["command"], "args": args}
@@ -745,13 +724,13 @@ _mcp_copy_lock = threading.Lock()
 
 
 def mcp_copy_root() -> Path:
-    return _hist.backup_dir() / "mcp"
+    return cjkfonts.app_data_dir() / "mcp"
 
 
 def _mcp_copy_wanted() -> bool:
     if os.environ.get("CVSTUDIO_MCP_COPY") == "1":         # the checks, anywhere
         return True
-    return getattr(sys, "frozen", False) and sys.platform == "win32"
+    return packaged() and sys.platform == "win32"
 
 
 def mcp_copy_target() -> Path | None:
@@ -778,7 +757,7 @@ def ensure_mcp_copy() -> Path | None:
     with _mcp_copy_lock:
         if done.is_file() and target.is_file():
             return target
-        exe = Path(sys.executable).resolve()
+        exe = mcp_program().resolve()
         part = target.parent.with_name(f".{target.parent.name}.part-{os.getpid()}")
         shutil.rmtree(part, ignore_errors=True)
         shutil.copytree(exe.parent, part)
@@ -791,9 +770,10 @@ def ensure_mcp_copy() -> Path | None:
 
 
 def _ours(command: str) -> bool:
-    """Whether a configured command is this app's connector: the app's own
-    server, or one of the per-version copies."""
-    if _same_file(command, sys.executable):
+    """Whether a configured command is this app's connector: the program
+    itself, this one (which was the connector until 0.48), or one of the
+    per-version copies."""
+    if _same_file(command, str(mcp_program())) or _same_file(command, sys.executable):
         return True
     try:
         root = os.path.normcase(os.path.realpath(mcp_copy_root()))
@@ -807,7 +787,9 @@ def refresh_connectors() -> dict:
     connectors at this version's copy, keeping its workspace and arguments,
     bring the skills installed for it up to date, and delete the copies
     nothing points at or runs."""
-    target = ensure_mcp_copy()
+    copy = ensure_mcp_copy()
+    # A checkout leaves the configs alone: the app installed here owns them.
+    target = copy or (mcp_program() if packaged() else None)
     moved, skills = [], {}
     for client, spec in AI_CLIENTS.items():
         ours = False
@@ -820,9 +802,12 @@ def refresh_connectors() -> dict:
                 continue
             ours = True
             if target is not None and not _same_file(str(entry["command"]), str(target)):
+                # What came up to --mcp was how this program was told to be
+                # the connector.
+                args = [str(a) for a in entry.get("args") or []]
+                args = args[args.index("--mcp") + 1:] if "--mcp" in args else args
                 try:
-                    _write_entry(client, {"command": str(target),
-                                          "args": [str(a) for a in entry.get("args") or []]}, path)
+                    _write_entry(client, {"command": str(target), "args": args}, path)
                     if client not in moved:
                         moved.append(client)
                 except ValueError as exc:
@@ -831,9 +816,9 @@ def refresh_connectors() -> dict:
             skills[client] = install_skills(client, only_ours=True)
     pruned = []
     root = mcp_copy_root()
-    if target is not None and root.is_dir():
+    if copy is not None and root.is_dir():
         for d in root.iterdir():
-            if d == target.parent or not d.is_dir():
+            if d == copy.parent or not d.is_dir():
                 continue
             # A folder with a running program in it cannot be renamed on
             # Windows, so a rename that works is the proof nothing runs from
@@ -1066,41 +1051,6 @@ def package_skills() -> dict:
     return {"ok": True, "path": rel(target), "dir": rel(dest),
             "skills": [k["name"] for k in skill_texts()],
             "kb": round(target.stat().st_size / 1024, 1)}
-
-
-def note_mcp_activity(tool: str, path: str | None = None, ok: bool = True,
-                      error: str | None = None) -> None:
-    """Record what the AI just did, so the app can say so.
-
-    Called from the MCP process, read by the app's. Bookkeeping must never be
-    the thing that breaks a tool call, so every failure here is swallowed.
-
-    `by` and `agent` are what let the app name the client rather than saying
-    "an AI client". Until they existed the app could only name one when exactly
-    one was configured, which stopped being true the moment anybody set up two.
-    `version` is this connector's: a client that has not restarted since an
-    update still runs the old one, and that is how the app can tell.
-    """
-    try:
-        f = ctx.workspace / ACTIVITY_FILE
-        try:
-            log = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            log = []
-        if not isinstance(log, list):
-            log = []
-        entry = {"tool": tool, "path": path, "at": time.time()}
-        entry["by"] = ctx.client_id or "ai"
-        entry["version"] = ctx.version
-        if ctx.client_agent:
-            entry["agent"] = ctx.client_agent
-        if not ok:
-            entry["ok"] = False
-            entry["error"] = error
-        log.append(entry)
-        f.write_text(json.dumps(log[-ACTIVITY_KEEP:]), encoding="utf-8")
-    except OSError:
-        pass
 
 
 def mcp_activity() -> dict:
