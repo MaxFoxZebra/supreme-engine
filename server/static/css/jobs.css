@@ -265,7 +265,7 @@
 :root[data-theme=dark]{
   --m-top:#f0abfc; --m-top-bg:rgba(217,70,239,.16);
   --m-strong:#34d399; --m-strong-bg:rgba(52,211,153,.16);
-  --m-good:#60a5fa; --m-good-bg:rgba(96,165,250,.15);
+  --m-good:#74b1fb; --m-good-bg:rgba(96,165,250,.15);
   --m-fair:#facc15; --m-fair-bg:rgba(250,204,21,.15);
   --m-weak:#f58474; --m-weak-bg:rgba(245,132,116,.14);
   --m-track:rgba(255,255,255,.11);
@@ -274,7 +274,7 @@
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){
   --m-top:#f0abfc; --m-top-bg:rgba(217,70,239,.16);
   --m-strong:#34d399; --m-strong-bg:rgba(52,211,153,.16);
-  --m-good:#60a5fa; --m-good-bg:rgba(96,165,250,.15);
+  --m-good:#74b1fb; --m-good-bg:rgba(96,165,250,.15);
   --m-fair:#facc15; --m-fair-bg:rgba(250,204,21,.15);
   --m-weak:#f58474; --m-weak-bg:rgba(245,132,116,.14);
   --m-track:rgba(255,255,255,.11);
@@ -322,7 +322,7 @@
 .match.none{color:var(--t500)}
 .match .mlab{font-size:11.5px;font-weight:650;padding:2px 8px;border-radius:999px;
   background:var(--mbg);color:var(--mc);flex:none;white-space:nowrap}
-.match.stale .mlab{background:none;box-shadow:inset 0 0 0 1px var(--mc);opacity:.75}
+.match.stale .mlab{background:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mc) 55%,transparent)}
 /* Applied, then the stage's own colour: a pill, where a draft is a dot. */
 .stp{--pc:var(--t700);--pbg:var(--row-alt);--pline:var(--rule);display:inline-flex;align-items:center;gap:6px;
   min-width:0;max-width:100%;padding:3px 10px 3px 8px;border-radius:999px;font-size:12.5px;line-height:1.3;
@@ -658,14 +658,6 @@
 .cal-mini .cal-ch{flex-direction:column;align-items:flex-start;gap:1px}
 /* A date and zone that fit the longest reminder choice. */
 #s-notify-iv{min-width:260px}
-/* In the dark the busy steps need more room between them to be told apart. */
-:root[data-theme=dark] .cal-md.l1{background:color-mix(in srgb,var(--acc) 30%,var(--field))}
-:root[data-theme=dark] .cal-md.l2{background:color-mix(in srgb,var(--acc) 55%,var(--field))}
-:root[data-theme=dark] .cal-md.l3{background:color-mix(in srgb,var(--acc) 85%,var(--field));color:#1b1a17}
-@media(prefers-color-scheme:dark){
-  :root:not([data-theme=light]) .cal-md.l1{background:color-mix(in srgb,var(--acc) 30%,var(--field))}
-  :root:not([data-theme=light]) .cal-md.l2{background:color-mix(in srgb,var(--acc) 55%,var(--field))}
-  :root:not([data-theme=light]) .cal-md.l3{background:color-mix(in srgb,var(--acc) 85%,var(--field));color:#1b1a17}}
 /* The page behind a sheet or the palette goes further back in the dark. */
 :root[data-theme=dark] .scrim,:root[data-theme=dark] .pal-scrim{background:rgba(0,0,0,.58)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .scrim,:root:not([data-theme=light]) .pal-scrim{background:rgba(0,0,0,.58)}}
@@ -675,8 +667,6 @@
 /* In the dark an inked pill is a white one, the loudest thing on the page. */
 :root[data-theme=dark] .jr-lab.iv{background:var(--bar);color:var(--t900);box-shadow:inset 0 0 0 1px var(--bd-field)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .jr-lab.iv{background:var(--bar);color:var(--t900);box-shadow:inset 0 0 0 1px var(--bd-field)}}
-/* Settings closes with the same filled Done as Design. */
-#ovl-settings .ovl-bar .cbtn{background:var(--acc);color:#1b1a17;border-color:var(--acc);font-weight:600}
 .cal-clocks small.cap{color:var(--t500);font-size:11px;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
 /* On a shorter window the base CV card shows the top of its page only, so
    the whole card stays above the status bar. */

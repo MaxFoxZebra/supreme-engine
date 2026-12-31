@@ -526,15 +526,15 @@ span.colog{display:grid;place-items:center;font-size:10.5px;font-weight:600;
 .cal-md.l1{background:color-mix(in srgb,var(--acc) 22%,var(--field))}
 .cal-md.l2{background:color-mix(in srgb,var(--acc) 45%,var(--field))}
 .cal-md.l3{background:color-mix(in srgb,var(--acc) 75%,var(--field))}
-/* On dark, a strong mix is too light for the light numbers on it: a gentler
-   ramp keeps every accent above 4.5:1. */
-:root[data-theme=dark] .cal-md.l1{background:color-mix(in srgb,var(--acc) 16%,var(--field))}
-:root[data-theme=dark] .cal-md.l2{background:color-mix(in srgb,var(--acc) 32%,var(--field))}
-:root[data-theme=dark] .cal-md.l3{background:color-mix(in srgb,var(--acc) 55%,var(--field))}
+/* On dark, the steps need more room between them to be told apart, and the
+   busiest is light enough to want dark numbers: 4.5:1 on every accent. */
+:root[data-theme=dark] .cal-md.l1{background:color-mix(in srgb,var(--acc) 30%,var(--field))}
+:root[data-theme=dark] .cal-md.l2{background:color-mix(in srgb,var(--acc) 55%,var(--field))}
+:root[data-theme=dark] .cal-md.l3{background:color-mix(in srgb,var(--acc) 88%,var(--field));color:#1b1a17}
 @media(prefers-color-scheme:dark){
-  :root:not([data-theme=light]) .cal-md.l1{background:color-mix(in srgb,var(--acc) 16%,var(--field))}
-  :root:not([data-theme=light]) .cal-md.l2{background:color-mix(in srgb,var(--acc) 32%,var(--field))}
-  :root:not([data-theme=light]) .cal-md.l3{background:color-mix(in srgb,var(--acc) 55%,var(--field))}
+  :root:not([data-theme=light]) .cal-md.l1{background:color-mix(in srgb,var(--acc) 30%,var(--field))}
+  :root:not([data-theme=light]) .cal-md.l2{background:color-mix(in srgb,var(--acc) 55%,var(--field))}
+  :root:not([data-theme=light]) .cal-md.l3{background:color-mix(in srgb,var(--acc) 88%,var(--field));color:#1b1a17}
 }
 .cal-md.today{box-shadow:0 0 0 2px var(--t900)}
 .cal-md i{position:absolute;right:4px;top:4px;width:7px;height:7px;border-radius:2px;background:var(--acc);
@@ -987,8 +987,9 @@ span.colog{display:grid;place-items:center;font-size:10.5px;font-weight:600;
 #ovl-settings .ovl-bar{height:56px;padding:0 12px 0 24px;background:var(--app);
   border-bottom:1px solid var(--rule);-webkit-app-region:no-drag}
 #ovl-settings .ovl-bar .ttl{font-size:16px;font-weight:600;color:var(--t900)}
+/* Settings closes with the same filled Done as Design. */
 #ovl-settings .ovl-bar .cbtn{height:34px;padding:0 14px;border-radius:8px;font-size:13px;
-  font-weight:500;color:var(--t900);background:var(--field);border-color:var(--bd-field)}
+  font-weight:600;color:#1b1a17;background:var(--acc);border-color:var(--acc)}
 .set-wrap{flex:1;min-height:0;overflow-y:auto}
 .set-inner{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:100%}
 .set-inner>div:last-child{padding:24px 32px 48px;min-width:0}

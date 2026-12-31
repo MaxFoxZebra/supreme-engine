@@ -27,7 +27,7 @@ jobs:
           - os: windows-latest
             args: ""
             artifact: windows
-          - os: macos-14 # Apple Silicon
+          - os: macos-15 # Apple Silicon
             args: "--target aarch64-apple-darwin"
             artifact: macos-arm64
           # macos-13 is retired: that label gets no runner, so the job sat

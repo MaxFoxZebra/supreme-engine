@@ -1,0 +1,5 @@
+# The same bytes on every system. The starter CV, the sample data and the pages
+# are compiled into the programs, and a Windows checkout would otherwise put
+# CRLF in them: the app then no longer knew its own starter CV.
+* text=auto eol=lf
+*.cmd text eol=crlf
