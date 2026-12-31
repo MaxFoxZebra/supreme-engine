@@ -229,6 +229,29 @@ design:
     r && r.base && !r.still && r.hooliGone && r.left === 1 && r.n === "1", JSON.stringify(r));
   check("the numbers leave the page with the tab", r && r.marksOff);
 
+  /* Undo pressed while the tab is still asking: the answer lands as the CV is
+     being opened again, and used to throw you out of the tab. */
+  r = await evalJs(`(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const real = window.fetch; let first = true;
+    window.fetch = async (u, o) => {
+      const at = String(u && u.url || u), r = await real(u, o);
+      if (at.includes("/api/basediff?") && first) { first = false; await wait(700) }
+      if (at.includes("/api/doc?")) await wait(1200);
+      return r;
+    };
+    $("#tab-diff").click(); await wait(50);
+    document.querySelector('#pane-diff [data-df="revert"]').click();
+    for (let i = 0; i < 40 && $("#tab-diff-n").textContent !== ""; i++) await wait(250);
+    await wait(300);
+    window.fetch = real;
+    const tab = S.tab, left = document.querySelectorAll("#pane-diff .dfc").length;
+    $('#edtabs [data-tab="page"]').click();
+    return {tab, left};
+  })()`);
+  check("Undo keeps you in the tab, however slow the answers",
+    r && r.tab === "diff" && r.left === 0, JSON.stringify(r));
+
   /* The contact icons go with the CV to another theme: Timeline's own
      default is none, and switching to it used to take them away. */
   r = await evalJs(`(async () => {

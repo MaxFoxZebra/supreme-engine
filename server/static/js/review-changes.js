@@ -484,7 +484,9 @@ async function loadDiff(){
   if(!path||!hasBase()){ DF.data=null; DF.path=null; paintDiffTab(); return }
   let d;
   try{ d=await api("/api/basediff?path="+encodeURIComponent(path)) }catch(e){ return }
-  if(seq!==DF.seq||path!==S.path) return;
+  /* Being opened again, after an Undo say: it has no base until it is back,
+     and then asks for itself. Painting now would close the tab. */
+  if(seq!==DF.seq||path!==S.path||!hasBase()) return;
   DF.data=d; DF.path=path;
   paintDiffTab(); cvRvBar();
   if(S.tab==="diff"){ paintDiff(); paintHits() }
